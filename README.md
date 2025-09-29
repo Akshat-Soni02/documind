@@ -86,35 +86,37 @@ If you have ideas for releases in the future, it is a good idea to list them in 
 
 This is the recommended production project structure. It is designed to be modular, scalable, and compatible with Agent Development Kits (ADKs).
 
+```bash
 documind/
 ├── .github/
-│ └── workflows/ # CI/CD pipelines (e.g., GitHub Actions)
+│   └── workflows/              # CI/CD pipelines (e.g., GitHub Actions)
 ├── infrastructure/
-│ └── terraform/ # Infrastructure as Code (GCP resources)
-├── packages/ # Shared, reusable libraries (the "tools")
-│ ├── common/ # Shared data models (e.g., AST Patch object), logging configs
-│ ├── git_clients/ # The adapter for GitHub/GitLab APIs
-│ ├── llm_clients/ # A dedicated client for interacting with the Gemini API
-│ ├── parsers/ # Language-specific AST Parsers (parser_js.py, parser_py.py)
-│ └── patchers/ # Language-specific AST Patchers (patcher_js.py, patcher_py.py)
-├── services/ # Individual, deployable units of our system
-│ ├── webhook_listener/ # Code for the simple serverless function trigger
-│ │ └── main.py
-│ └── agent_core/ # The main application to be containerized (where the ADK lives)
-│ ├── main.py # Service entry point; initializes the ADK agent loop
-│ ├── dispatcher.py # The Rule-Based Dispatcher logic
-│ ├── context_fetcher.py # The Context Fetcher logic
-│ ├── consolidation.py # The Consolidation Function
-│ ├── file_updater.py # The File Updater Tool (Orchestrator)
-│ └── agents/ # The specialist agents built using ADK classes
-│ ├── base_agent.py # Abstract base class for agents
-│ ├── readme_agent.py
-│ ├── testcase_agent.py
-│ └── architecture_agent.py
-├── tests/ # All unit and integration tests
-├── scripts/ # Utility scripts for development/testing
-├── Dockerfile # To containerize the agent_core service
-└── documind.yml # The example user-facing configuration file
+│   └── terraform/              # Infrastructure as Code (GCP resources)
+├── packages/                   # Shared, reusable libraries
+│   ├── common/                 # Shared data models (e.g., AST Patch object), logging configs
+│   ├── git_clients/            # The adapter for GitHub/GitLab APIs
+│   ├── llm_clients/            # A dedicated client for interacting with the Gemini API
+│   ├── parsers/                # Language-specific AST Parsers (parser_js.py, parser_py.py)
+│   └── patchers/               # Language-specific AST Patchers (patcher_js.py, patcher_py.py)
+├── services/                   # Individual, deployable units of our system
+│   ├── webhook_listener/       # Code for the simple serverless function trigger
+│   │   └── main.py
+│   └── agent_core/             # The main application to be containerized
+│       ├── main.py             # Service entry point
+│       ├── dispatcher.py       # The Rule-Based Dispatcher logic
+│       ├── context_fetcher.py  # The Context Fetcher logic
+│       ├── consolidation.py      # The Consolidation Function
+│       ├── file_updater.py       # The File Updater Tool (Orchestrator)
+│       └── agents/               # The specialist agents
+│           ├── base_agent.py   # Abstract base class for agents
+│           ├── readme_agent.py
+│           ├── testcase_agent.py
+│           └── architecture_agent.py
+├── tests/                      # All unit and integration tests
+├── scripts/                    # Utility scripts for development/testing
+├── Dockerfile                  # To containerize the `agent_core` service
+└── documind.yml                # The example configuration file
+```
 
 ## Contributing
 
