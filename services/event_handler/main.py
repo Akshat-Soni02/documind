@@ -23,6 +23,5 @@ from packages.dto.repo_config import repo_config
 # then the pub/sub is to safely handle the messages(we don't loose any hits)
 # and pass that to our server
 
-class webhook_listener:
-    def __init__(self):
-        pass
+# for repo identification we use repo's id
+# we remove owner section from data sent
