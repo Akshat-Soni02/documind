@@ -1,88 +1,46 @@
 # DocuMind
 
-## Getting started
+## Overview
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://gitlab.com/aivolve1/DocuMind.git
-git branch -M main
-git push -uf origin main
-```
-
-## Integrate with your tools
-
-- [ ] [Set up project integrations](https://gitlab.com/aivolve1/DocuMind/-/settings/integrations)
-
-## Collaborate with your team
-
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
-
-## Test and Deploy
-
-Use the built-in continuous integration in GitLab.
-
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+DocuMind is a modular and scalable system designed to automate documentation workflows for repositories. It integrates with GitHub/GitLab to process repository events, trigger specific workflows, and update documentation dynamically. The system leverages serverless functions, Pub/Sub messaging, and specialized agents to handle various tasks such as README updates, architecture documentation, and test case generation.
 
 ---
 
-# Editing this README
+## Getting Started
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+### Prerequisites
 
-## Suggestions for a good README
+- Python 3.8+
+- `pip` for managing Python dependencies
+- Google Cloud SDK (for Pub/Sub integration)
+- Docker (for containerizing services)
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+### Installation
 
-## Name
+1. Clone the repository:
 
-Choose a self-explaining name for your project.
+   ```bash
+   git clone https://gitlab.com/aivolve1/DocuMind.git
+   cd DocuMind
+   ```
 
-## Description
+2. Install dependencies:
 
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-## Badges
+3. Set up your environment variables:
 
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+   - Create a `.env` file in the root directory.
+   - Add the necessary environment variables for your GitHub/GitLab integration and Pub/Sub configuration.
 
-## Visuals
+4. Configure your `documind.yml` file:
+   - Define repository-specific configurations, including triggers and features.
 
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+---
 
-## Installation
-
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-# DocuMind Project Structure
+## Project Structure
 
 This is the recommended production project structure. It is designed to be modular, scalable, and compatible with Agent Development Kits (ADKs).
 
@@ -100,14 +58,14 @@ documind/
 │   └── patchers/               # Language-specific AST Patchers (patcher_js.py, patcher_py.py)
 ├── services/                   # Individual, deployable units of our system
 │   ├── webhook_listener/       # Code for the simple serverless function trigger
-│   │   └── main.py
+│   │   └── main.py             # Processes incoming Pub/Sub messages
 │   └── agent_core/             # The main application to be containerized
 │       ├── main.py             # Service entry point
 │       ├── dispatcher.py       # The Rule-Based Dispatcher logic
 │       ├── context_fetcher.py  # The Context Fetcher logic
-│       ├── consolidation.py      # The Consolidation Function
-│       ├── file_updater.py       # The File Updater Tool (Orchestrator)
-│       └── agents/               # The specialist agents
+│       ├── consolidation.py    # The Consolidation Function
+│       ├── file_updater.py     # The File Updater Tool (Orchestrator)
+│       └── agents/             # The specialist agents
 │           ├── base_agent.py   # Abstract base class for agents
 │           ├── readme_agent.py
 │           ├── testcase_agent.py
@@ -118,22 +76,104 @@ documind/
 └── documind.yml                # The example configuration file
 ```
 
+---
+
+## Key Components
+
+### `webhook_listener`
+
+- **Purpose**: Listens for Pub/Sub messages triggered by repository events.
+- **Functionality**:
+  - Processes `push` and `tag` events.
+  - Validates events against the `documind.yml` configuration.
+  - Triggers the appropriate dispatcher in the `agent_core` service.
+
+### `agent_core`
+
+- **Purpose**: The core service responsible for orchestrating workflows.
+- **Key Modules**:
+  - `dispatcher.py`: Routes events to the appropriate agents.
+  - `context_fetcher.py`: Fetches the necessary context for processing events.
+  - `file_updater.py`: Updates repository files based on agent outputs.
+  - `agents/`: Specialized agents for handling specific documentation tasks.
+
+### `repo_config`
+
+- **Purpose**: Converts the `documind.yml` configuration file into an object for easy use across services.
+- **Features**:
+  - Parses repository-specific triggers and features.
+  - Transforms `features` into `agents` for downstream processing.
+
+---
+
+## Workflow
+
+1. **Event Trigger**:
+
+   - A GitHub/GitLab event (e.g., `push`, `tag`) triggers a cloud function.
+   - The cloud function validates the event and pushes it to a Pub/Sub topic.
+
+2. **Message Processing**:
+
+   - The `webhook_listener` subscribes to the Pub/Sub topic and processes the message.
+   - The event type is identified, and the appropriate dispatcher is triggered.
+
+3. **Agent Execution**:
+
+   - The `dispatcher` routes the event to the relevant agents.
+   - Agents process the event and generate outputs (e.g., updated README, architecture diagrams).
+
+4. **File Updates**:
+   - The `file_updater` applies the changes to the repository.
+
+---
+
+## Example `documind.yml`
+
+```yaml
+# Configuration for the DocuMind agent
+version: 1.0
+monitor_branch: main
+
+# Defines the specific triggers for DocuMind's workflows
+triggers:
+  pr_label: "documind-review"
+  baseline_commit: "documind:generate-baseline"
+
+# Defines which documentation features are active for this repository.
+features:
+  readme:
+    state: on
+    added_prompt: "Focus more on the introduction and usage examples."
+  architecture:
+    state: on
+    added_prompt: "Provide detailed architecture diagrams."
+  test_cases:
+    state: on
+    added_prompt: "Include edge cases and performance tests."
+  swagger:
+    state: off
+    added_prompt: ""
+```
+
+---
+
 ## Contributing
 
-State if you are open to contributions and what your requirements are for accepting them.
+We welcome contributions to DocuMind! To get started:
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+1. Fork the repository.
+2. Create a new branch for your feature or bug fix.
+3. Submit a pull request with a detailed description of your changes.
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+---
 
-## Authors and acknowledgment
+## Authors and Acknowledgments
 
-Show your appreciation to those who have contributed to the project.
+- **Contributors**: Akshat Soni, Atharva Lonhari, Manav Pandya and Kaushal Prajapati
 
-## License
+---
 
-For open source projects, say how it is licensed.
+## Project Status
 
-## Project status
-
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+DocuMind is actively maintained and under development. New features and improvements are added regularly.
