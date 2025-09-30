@@ -1,17 +1,349 @@
+import os
+import requests
+import base64
+from typing import List, Dict, Any, Optional
 from git_client import GitClientInterface
-from typing import List, Dict, Any
 
+class GitHubClientError(Exception):
+    """Custom exception for GitHub client errors."""
+    pass
 
-class github_client(GitClientInterface):
-    # add the methods
+class GitHubClient(GitClientInterface):
+    """
+    GitHub-specific implementation of the GitClientInterface.
+    Handles all GitHub API interactions.
+    """
+    def __init__(self, token: Optional[str] = None):
+        """
+        Initialize GitHub client.
+        Args:
+            token: GitHub personal access token (defaults to GITHUB_TOKEN env var)
+        """
+        self.token = token or os.getenv('GITHUB_TOKEN')
+        if not self.token:
+            raise GitHubClientError(
+                "Missing GitHub token. Please set GITHUB_TOKEN environment variable."
+            )
+        self.api_base_url = "https://api.github.com"
+        self.headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": "application/vnd.github.v3+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+        }
+    
+    def _make_request(self, method: str, url: str, **kwargs) -> requests.Response:
+        """Make HTTP request with consistent error handling."""
+        try:
+            response = requests.request(method, url, headers=self.headers, **kwargs)
+            return response
+        except requests.exceptions.RequestException as e:
+            raise GitHubClientError(f"Request failed: {e}")
+    
+    def _parse_repo_path(self, repo_path: str) -> tuple:
+        """Parse repo_path into owner and repo name."""
+        parts = repo_path.split('/')
+        if len(parts) != 2:
+            raise GitHubClientError(
+                f"Invalid repo_path format: '{repo_path}'. Expected 'owner/repo'"
+            )
+        return parts[0], parts[1]
+    
     def get_file_content(self, repo_path: str, file_path: str, ref: str) -> str:
-        pass
-
+        """Fetch file content from GitHub."""
+        owner, repo = self._parse_repo_path(repo_path)
+        url = f"{self.api_base_url}/repos/{owner}/{repo}/contents/{file_path}"
+        params = {'ref': ref}
+        
+        response = self._make_request("GET", url, params=params)
+        if response.status_code == 404:
+            raise GitHubClientError(
+                f"File '{file_path}' not found in '{repo_path}' at ref '{ref}'"
+            )
+        response.raise_for_status()
+        
+        file_data = response.json()
+        if isinstance(file_data, list):
+            raise GitHubClientError(f"'{file_path}' is a directory, not a file")
+        
+        content = base64.b64decode(file_data['content']).decode('utf-8')
+        return content
+    
     def get_file_diff(self, repo_path: str, base_ref: str, head_ref: str) -> Dict[str, Any]:
-        pass
-
-    def get_repository_tree(self, repo_path: str, ref: str, recursive: bool) -> List[Dict]:
-        pass
-
-    def push_commit(self, repo_path: str, branch: str, commit_message: str, changes: List[Dict]) -> str:
-        pass
+        """Get diff between two refs."""
+        owner, repo = self._parse_repo_path(repo_path)
+        url = f"{self.api_base_url}/repos/{owner}/{repo}/compare/{base_ref}...{head_ref}"
+        
+        response = self._make_request("GET", url)
+        response.raise_for_status()
+        
+        data = response.json()
+        files = []
+        total_additions = 0
+        total_deletions = 0
+        
+        for file in data.get('files', []):
+            files.append({
+                'filename': file['filename'],
+                'status': file['status'],
+                'additions': file.get('additions', 0),
+                'deletions': file.get('deletions', 0),
+                'patch': file.get('patch', ''),
+                'previous_filename': file.get('previous_filename')
+            })
+            total_additions += file.get('additions', 0)
+            total_deletions += file.get('deletions', 0)
+        
+        return {
+            'files': files,
+            'total_additions': total_additions,
+            'total_deletions': total_deletions,
+            'commits': data.get('total_commits', 0)
+        }
+    
+    def get_repository_tree(self, repo_path: str, ref: str, recursive: bool = False) -> List[Dict]:
+        """Get repository file tree."""
+        owner, repo = self._parse_repo_path(repo_path)
+        
+        # First get the tree SHA for the ref
+        ref_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/ref/heads/{ref}"
+        ref_response = self._make_request("GET", ref_url)
+        
+        if ref_response.status_code == 404:
+            # Try as a direct commit SHA
+            commit_url = f"{self.api_base_url}/repos/{owner}/{repo}/commits/{ref}"
+            commit_response = self._make_request("GET", commit_url)
+            commit_response.raise_for_status()
+            tree_sha = commit_response.json()['commit']['tree']['sha']
+        else:
+            ref_response.raise_for_status()
+            commit_sha = ref_response.json()['object']['sha']
+            
+            # Get commit to find tree SHA
+            commit_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/commits/{commit_sha}"
+            commit_response = self._make_request("GET", commit_url)
+            commit_response.raise_for_status()
+            tree_sha = commit_response.json()['tree']['sha']
+        
+        # Get the tree
+        tree_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/trees/{tree_sha}"
+        params = {'recursive': '1' if recursive else '0'}
+        tree_response = self._make_request("GET", tree_url, params=params)
+        tree_response.raise_for_status()
+        
+        tree_data = tree_response.json()
+        result = []
+        for item in tree_data.get('tree', []):
+            result.append({
+                'path': item['path'],
+                'type': item['type'],  # 'blob' for file, 'tree' for directory
+                'size': item.get('size', 0),
+                'sha': item['sha'],
+                'url': item.get('url')
+            })
+        
+        return result
+    
+    def push_commit(self, repo_path: str, branch: str, commit_message: str,
+                    changes: List[Dict]) -> str:
+        """
+        Push multiple file changes as a single commit.
+        This uses the low-level Git API for atomic commits.
+        """
+        owner, repo = self._parse_repo_path(repo_path)
+        
+        # Get current branch reference - note: using /git/ref/ for GET
+        ref_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/ref/heads/{branch}"
+        ref_response = self._make_request("GET", ref_url)
+        ref_response.raise_for_status()
+        current_commit_sha = ref_response.json()['object']['sha']
+        
+        # Get current commit to get tree
+        commit_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/commits/{current_commit_sha}"
+        commit_response = self._make_request("GET", commit_url)
+        commit_response.raise_for_status()
+        base_tree_sha = commit_response.json()['tree']['sha']
+        
+        # Create blobs for each file change
+        tree_items = []
+        for change in changes:
+            action = change.get('action', 'create')
+            file_path = change['file_path']
+            
+            if action == 'delete':
+                tree_items.append({
+                    'path': file_path,
+                    'mode': '100644',
+                    'type': 'blob',
+                    'sha': None  # null means delete
+                })
+            else:
+                content = change['content']
+                blob_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/blobs"
+                blob_payload = {
+                    'content': content,
+                    'encoding': 'utf-8'
+                }
+                blob_response = self._make_request("POST", blob_url, json=blob_payload)
+                blob_response.raise_for_status()
+                blob_sha = blob_response.json()['sha']
+                
+                tree_items.append({
+                    'path': file_path,
+                    'mode': '100644',
+                    'type': 'blob',
+                    'sha': blob_sha
+                })
+        
+        # Create new tree
+        tree_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/trees"
+        tree_payload = {
+            'base_tree': base_tree_sha,
+            'tree': tree_items
+        }
+        tree_response = self._make_request("POST", tree_url, json=tree_payload)
+        tree_response.raise_for_status()
+        new_tree_sha = tree_response.json()['sha']
+        
+        # Create new commit
+        commit_create_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/commits"
+        commit_payload = {
+            'message': commit_message,
+            'tree': new_tree_sha,
+            'parents': [current_commit_sha]
+        }
+        commit_create_response = self._make_request("POST", commit_create_url, json=commit_payload)
+        commit_create_response.raise_for_status()
+        new_commit_sha = commit_create_response.json()['sha']
+        
+        # Update branch reference - note: using /git/refs/ (with 's') for PATCH
+        ref_update_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/refs/heads/{branch}"
+        ref_update_payload = {
+            'sha': new_commit_sha,
+            'force': False
+        }
+        ref_update_response = self._make_request("PATCH", ref_update_url, json=ref_update_payload)
+        ref_update_response.raise_for_status()
+        
+        return new_commit_sha
+    
+    def create_branch(self, repo_path: str, branch_name: str, from_ref: str) -> str:
+        """Create a new branch."""
+        owner, repo = self._parse_repo_path(repo_path)
+        
+        # Get SHA of source ref
+        ref_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/ref/heads/{from_ref}"
+        ref_response = self._make_request("GET", ref_url)
+        
+        if ref_response.status_code == 404:
+            raise GitHubClientError(f"Source ref '{from_ref}' not found")
+        
+        ref_response.raise_for_status()
+        base_sha = ref_response.json()['object']['sha']
+        
+        # Create new branch
+        create_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/refs"
+        payload = {
+            "ref": f"refs/heads/{branch_name}",
+            "sha": base_sha
+        }
+        
+        create_response = self._make_request("POST", create_url, json=payload)
+        
+        if create_response.status_code == 422:
+            raise GitHubClientError(f"Branch '{branch_name}' already exists")
+        
+        create_response.raise_for_status()
+        
+        return f"Successfully created branch '{branch_name}' from '{from_ref}'"
+    
+    def list_branches(self, repo_path: str) -> List[str]:
+        """List all branches."""
+        owner, repo = self._parse_repo_path(repo_path)
+        url = f"{self.api_base_url}/repos/{owner}/{repo}/branches"
+        
+        response = self._make_request("GET", url)
+        response.raise_for_status()
+        
+        branches = response.json()
+        return [branch['name'] for branch in branches]
+    
+    def get_commit_history(self, repo_path: str, ref: str, limit: int = 10) -> List[Dict]:
+        """Get commit history."""
+        owner, repo = self._parse_repo_path(repo_path)
+        url = f"{self.api_base_url}/repos/{owner}/{repo}/commits"
+        params = {
+            'sha': ref,
+            'per_page': min(limit, 100)
+        }
+        
+        response = self._make_request("GET", url, params=params)
+        response.raise_for_status()
+        
+        commits = response.json()
+        result = []
+        for commit in commits:
+            result.append({
+                'sha': commit['sha'],
+                'short_sha': commit['sha'][:7],
+                'message': commit['commit']['message'],
+                'author': commit['commit']['author']['name'],
+                'date': commit['commit']['author']['date'],
+                'url': commit['html_url']
+            })
+        
+        return result
+    
+    def create_pull_request(self, repo_path: str, title: str, body: str,
+                           head_branch: str, base_branch: str) -> Dict[str, Any]:
+        """Create a pull request."""
+        owner, repo = self._parse_repo_path(repo_path)
+        url = f"{self.api_base_url}/repos/{owner}/{repo}/pulls"
+        
+        payload = {
+            "title": title,
+            "head": head_branch,
+            "base": base_branch,
+            "body": body
+        }
+        
+        response = self._make_request("POST", url, json=payload)
+        
+        if response.status_code == 422:
+            raise GitHubClientError(
+                f"Could not create PR. A PR from '{head_branch}' to '{base_branch}' "
+                "may already exist or there's a validation error"
+            )
+        
+        response.raise_for_status()
+        
+        pr_data = response.json()
+        return {
+            'number': pr_data['number'],
+            'url': pr_data['html_url'],
+            'state': pr_data['state'],
+            'title': pr_data['title']
+        }
+    
+    def get_repository_info(self, repo_path: str) -> Dict[str, Any]:
+        """Get repository information."""
+        owner, repo = self._parse_repo_path(repo_path)
+        url = f"{self.api_base_url}/repos/{owner}/{repo}"
+        
+        response = self._make_request("GET", url)
+        response.raise_for_status()
+        
+        data = response.json()
+        return {
+            'name': data['name'],
+            'full_name': data['full_name'],
+            'description': data.get('description'),
+            'language': data.get('language'),
+            'stars': data['stargazers_count'],
+            'forks': data['forks_count'],
+            'open_issues': data['open_issues_count'],
+            'default_branch': data['default_branch'],
+            'created_at': data['created_at'],
+            'updated_at': data['updated_at'],
+            'url': data['html_url'],
+            'private': data['private']
+        }
