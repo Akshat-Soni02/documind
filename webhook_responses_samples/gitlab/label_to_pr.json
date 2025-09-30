@@ -1,0 +1,184 @@
+{
+  "object_kind": "merge_request",
+  "event_type": "merge_request",
+  "user": {
+    "id": 30485473,
+    "name": "Akshat Soni",
+    "username": "akshat.soni3",
+    "avatar_url": "https://secure.gravatar.com/avatar/f17ffdbe9c843640c5a9f515f9f17b367a2e1229e1051cfb092bf5fa35cdbe04?s=80&d=identicon",
+    "email": "[REDACTED]"
+  },
+  "project": {
+    "id": 74929311,
+    "name": "test-gitlab",
+    "description": "None",
+    "web_url": "https://gitlab.com/akshat.soni3/test-gitlab",
+    "avatar_url": "None",
+    "git_ssh_url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+    "git_http_url": "https://gitlab.com/akshat.soni3/test-gitlab.git",
+    "namespace": "Akshat Soni",
+    "visibility_level": 0,
+    "path_with_namespace": "akshat.soni3/test-gitlab",
+    "default_branch": "main",
+    "ci_config_path": "",
+    "homepage": "https://gitlab.com/akshat.soni3/test-gitlab",
+    "url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+    "ssh_url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+    "http_url": "https://gitlab.com/akshat.soni3/test-gitlab.git"
+  },
+  "object_attributes": {
+    "assignee_id": "None",
+    "author_id": 30485473,
+    "created_at": "2025-09-30 14:00:38 UTC",
+    "description": "",
+    "draft": false,
+    "head_pipeline_id": "None",
+    "id": 419859523,
+    "iid": 1,
+    "last_edited_at": "None",
+    "last_edited_by_id": "None",
+    "merge_commit_sha": "None",
+    "merge_error": "None",
+    "merge_params": {
+      "force_remove_source_branch": "0"
+    },
+    "merge_status": "can_be_merged",
+    "merge_user_id": "None",
+    "merge_when_pipeline_succeeds": false,
+    "milestone_id": "None",
+    "source_branch": "feat/xyz",
+    "source_project_id": 74929311,
+    "state_id": 1,
+    "target_branch": "main",
+    "target_project_id": 74929311,
+    "time_estimate": 0,
+    "title": "add random",
+    "updated_at": "2025-09-30 14:08:23 UTC",
+    "updated_by_id": 30485473,
+    "prepared_at": "2025-09-30 14:00:39 UTC",
+    "assignee_ids": [],
+    "blocking_discussions_resolved": true,
+    "detailed_merge_status": "mergeable",
+    "first_contribution": true,
+    "human_time_change": "None",
+    "human_time_estimate": "None",
+    "human_total_time_spent": "None",
+    "labels": [
+      {
+        "id": 42915453,
+        "title": "enhancement",
+        "color": "#6699cc",
+        "project_id": 74929311,
+        "created_at": "2025-09-30 14:08:20 UTC",
+        "updated_at": "2025-09-30 14:08:20 UTC",
+        "template": false,
+        "description": "None",
+        "type": "ProjectLabel",
+        "group_id": "None"
+      }
+    ],
+    "last_commit": {
+      "id": "25cb93f0f0cfa0a3a45cf6c9caac6e6f6de1e0ee",
+      "message": "add random\n",
+      "title": "add random",
+      "timestamp": "2025-09-30T19:29:13+05:30",
+      "url": "https://gitlab.com/akshat.soni3/test-gitlab/-/commit/25cb93f0f0cfa0a3a45cf6c9caac6e6f6de1e0ee",
+      "author": {
+        "name": "akshat",
+        "email": "akshatsonibhl99@gmail.com"
+      }
+    },
+    "reviewer_ids": [],
+    "source": {
+      "id": 74929311,
+      "name": "test-gitlab",
+      "description": "None",
+      "web_url": "https://gitlab.com/akshat.soni3/test-gitlab",
+      "avatar_url": "None",
+      "git_ssh_url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+      "git_http_url": "https://gitlab.com/akshat.soni3/test-gitlab.git",
+      "namespace": "Akshat Soni",
+      "visibility_level": 0,
+      "path_with_namespace": "akshat.soni3/test-gitlab",
+      "default_branch": "main",
+      "ci_config_path": "",
+      "homepage": "https://gitlab.com/akshat.soni3/test-gitlab",
+      "url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+      "ssh_url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+      "http_url": "https://gitlab.com/akshat.soni3/test-gitlab.git"
+    },
+    "state": "opened",
+    "system": false,
+    "target": {
+      "id": 74929311,
+      "name": "test-gitlab",
+      "description": "None",
+      "web_url": "https://gitlab.com/akshat.soni3/test-gitlab",
+      "avatar_url": "None",
+      "git_ssh_url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+      "git_http_url": "https://gitlab.com/akshat.soni3/test-gitlab.git",
+      "namespace": "Akshat Soni",
+      "visibility_level": 0,
+      "path_with_namespace": "akshat.soni3/test-gitlab",
+      "default_branch": "main",
+      "ci_config_path": "",
+      "homepage": "https://gitlab.com/akshat.soni3/test-gitlab",
+      "url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+      "ssh_url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+      "http_url": "https://gitlab.com/akshat.soni3/test-gitlab.git"
+    },
+    "time_change": 0,
+    "total_time_spent": 0,
+    "url": "https://gitlab.com/akshat.soni3/test-gitlab/-/merge_requests/1",
+    "work_in_progress": false,
+    "approval_rules": [],
+    "action": "update"
+  },
+  "labels": [
+    {
+      "id": 42915453,
+      "title": "enhancement",
+      "color": "#6699cc",
+      "project_id": 74929311,
+      "created_at": "2025-09-30 14:08:20 UTC",
+      "updated_at": "2025-09-30 14:08:20 UTC",
+      "template": false,
+      "description": "None",
+      "type": "ProjectLabel",
+      "group_id": "None"
+    }
+  ],
+  "changes": {
+    "updated_at": {
+      "previous": "2025-09-30 14:00:39 UTC",
+      "current": "2025-09-30 14:08:23 UTC"
+    },
+    "updated_by_id": {
+      "previous": "None",
+      "current": 30485473
+    },
+    "labels": {
+      "previous": [],
+      "current": [
+        {
+          "id": 42915453,
+          "title": "enhancement",
+          "color": "#6699cc",
+          "project_id": 74929311,
+          "created_at": "2025-09-30 14:08:20 UTC",
+          "updated_at": "2025-09-30 14:08:20 UTC",
+          "template": false,
+          "description": "None",
+          "type": "ProjectLabel",
+          "group_id": "None"
+        }
+      ]
+    }
+  },
+  "repository": {
+    "name": "test-gitlab",
+    "url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+    "description": "None",
+    "homepage": "https://gitlab.com/akshat.soni3/test-gitlab"
+  }
+}
