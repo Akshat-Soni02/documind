@@ -1,8 +1,10 @@
+from packages.enums import agents as workflow_agents, features as repo_features
+
 # the repo config object will include documind.yml as well as repo info as well
 # like provider, repo_id etc
 
 class repo_config:
-    def __init__(self, data: dict, provider: str, repo_id: str):
+    def __init__(self, data: dict, provider: str):
         """
         Initialize the repo_config object using a dictionary.
         :param data: Dictionary containing the configuration data.
@@ -14,7 +16,6 @@ class repo_config:
         self.triggers = data.get('triggers', {})
         self.agents = self._convert_features_to_agents(data.get('features', {}))
         self.provider = provider
-        self.repo_id = repo_id
 
 
     def _convert_features_to_agents(self, features: dict):
@@ -26,8 +27,19 @@ class repo_config:
         agents = []
         for feature, details in features.items():
             if details.get('state', 'off') == 'on':
+                agent = None
+                if feature == repo_features.README:
+                    agent = workflow_agents.README
+                elif feature == repo_features.CODE_ARCH:
+                    agent = workflow_agents.CODE_ARCH
+                elif feature == repo_features.TEST_GEN:
+                    agent = workflow_agents.TEST_GEN
+                elif feature == repo_features.API_DOC:
+                    agent = workflow_agents.API_DOC
+                else:
+                    continue
                 agents.append({
-                    'name': feature,
+                    'name': agent,
                     'added_prompt': details.get('added_prompt', '')
                 })
         return agents
@@ -42,8 +54,7 @@ class repo_config:
             'monitor_branch': self.monitor_branch,
             'triggers': self.triggers,
             'agents': self.agents,
-            'provider': self.provider,
-            'repo_id': self.repo_id
+            'provider': self.provider
         }
 
     def __repr__(self):
