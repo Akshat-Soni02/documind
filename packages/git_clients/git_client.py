@@ -185,3 +185,39 @@ class GitClientInterface(ABC):
             Dictionary with repository metadata
         """
         pass
+
+    @abstractmethod
+    def validate_event(self, event_type: str, repo_config: dict, payload: dict) -> bool:
+        """"
+        Validates git client webhook events,
+        impose checks and config restrictions
+        """
+        pass
+
+    @abstractmethod    
+    def get_push_changed_files(payload):
+        """
+        gets all the changed files in a push event
+        """
+        pass
+
+    @abstractmethod
+    def get_pr_base_sha(payload):
+        """
+        returns base sha of a pr
+        """
+        pass
+
+    @abstractmethod
+    def get_pr_head_sha(payload):
+        """
+        returns head sha of a pr
+        """
+        pass
+
+    @abstractmethod
+    def get_repo_path(payload):
+        """
+        returns repo path of a pr
+        """
+        pass

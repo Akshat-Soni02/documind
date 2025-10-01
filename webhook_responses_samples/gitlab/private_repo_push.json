@@ -1,0 +1,61 @@
+{
+  "object_kind": "push",
+  "event_name": "push",
+  "before": "e4151eef9633286916f7ebc7ffd8a26e96330de2",
+  "after": "e4151eef9633286916f7ebc7ffd8a26e96330de2",
+  "ref": "refs/heads/main",
+  "ref_protected": true,
+  "checkout_sha": "e4151eef9633286916f7ebc7ffd8a26e96330de2",
+  "message": "None",
+  "user_id": 30485473,
+  "user_name": "Akshat Soni",
+  "user_username": "akshat.soni3",
+  "user_email": "None",
+  "user_avatar": "https://secure.gravatar.com/avatar/f17ffdbe9c843640c5a9f515f9f17b367a2e1229e1051cfb092bf5fa35cdbe04?s=80&d=identicon",
+  "project_id": 74929311,
+  "project": {
+    "id": 74929311,
+    "name": "test-gitlab",
+    "description": "None",
+    "web_url": "https://gitlab.com/akshat.soni3/test-gitlab",
+    "avatar_url": "None",
+    "git_ssh_url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+    "git_http_url": "https://gitlab.com/akshat.soni3/test-gitlab.git",
+    "namespace": "Akshat Soni",
+    "visibility_level": 0,
+    "path_with_namespace": "akshat.soni3/test-gitlab",
+    "default_branch": "main",
+    "ci_config_path": "",
+    "homepage": "https://gitlab.com/akshat.soni3/test-gitlab",
+    "url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+    "ssh_url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+    "http_url": "https://gitlab.com/akshat.soni3/test-gitlab.git"
+  },
+  "commits": [
+    {
+      "id": "e4151eef9633286916f7ebc7ffd8a26e96330de2",
+      "message": "Initial commit",
+      "title": "Initial commit",
+      "timestamp": "2025-09-30T13:48:42+00:00",
+      "url": "https://gitlab.com/akshat.soni3/test-gitlab/-/commit/e4151eef9633286916f7ebc7ffd8a26e96330de2",
+      "author": {
+        "name": "Akshat Soni",
+        "email": "akshat.soni@searce.com"
+      },
+      "added": ["README.md"],
+      "modified": [],
+      "removed": []
+    }
+  ],
+  "total_commits_count": 1,
+  "push_options": {},
+  "repository": {
+    "name": "test-gitlab",
+    "url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+    "description": "None",
+    "homepage": "https://gitlab.com/akshat.soni3/test-gitlab",
+    "git_http_url": "https://gitlab.com/akshat.soni3/test-gitlab.git",
+    "git_ssh_url": "git@gitlab.com:akshat.soni3/test-gitlab.git",
+    "visibility_level": 0
+  }
+}
