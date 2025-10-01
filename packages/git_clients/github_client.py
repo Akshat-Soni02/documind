@@ -2,15 +2,19 @@ import os
 import requests
 import base64
 from typing import List, Dict, Any, Optional
-from git_client import GitClientInterface
+from .git_client import GitClient
 from typing import List, Dict, Any
-from enums import event_type
+from packages.enums import GitEventTypeEnum
+from config import Config
+
 
 class GitHubClientError(Exception):
     """Custom exception for GitHub client errors."""
     pass
 
-class GitHubClient(GitClientInterface):
+
+
+class GitHubClient(GitClient):
     """
     GitHub-specific implementation of the GitClientInterface.
     Handles all GitHub API interactions.
@@ -20,14 +24,15 @@ class GitHubClient(GitClientInterface):
         """
         Initialize GitHub client.
         Args:
-            token: GitHub personal access token (defaults to GITHUB_TOKEN env var)
+            token: GitHub personal access token
         """
-        self.token = token or os.getenv('GITHUB_TOKEN')
+        self.token = token or Config.github_pat
         if not self.token:
             raise GitHubClientError(
                 "Missing GitHub token. Please set GITHUB_TOKEN environment variable."
             )
-        self.api_base_url = "https://api.github.com"
+        
+        self.api_base_url = Config.github_url
         self.headers = {
             "Authorization": f"Bearer {self.token}",
             "Accept": "application/vnd.github.v3+json",
@@ -40,7 +45,7 @@ class GitHubClient(GitClientInterface):
             response = requests.request(method, url, headers=self.headers, **kwargs)
             return response
         except requests.exceptions.RequestException as e:
-            raise GitHubClientError(f"Request failed: {e}")
+            raise GitHubClientError(f"github req fail: {e}")
     
     def _parse_repo_path(self, repo_path: str) -> tuple:
         """Parse repo_path into owner and repo name."""
@@ -60,7 +65,7 @@ class GitHubClient(GitClientInterface):
         response = self._make_request("GET", url, params=params)
         if response.status_code == 404:
             raise GitHubClientError(
-                f"File '{file_path}' not found in '{repo_path}' at ref '{ref}'"
+                f"file '{file_path}' not found in '{repo_path}' at ref '{ref}'"
             )
         response.raise_for_status()
         
@@ -103,48 +108,48 @@ class GitHubClient(GitClientInterface):
             'commits': data.get('total_commits', 0)
         }
     
-    def get_repository_tree(self, repo_path: str, ref: str, recursive: bool = False) -> List[Dict]:
-        """Get repository file tree."""
-        owner, repo = self._parse_repo_path(repo_path)
+    # def get_repository_tree(self, repo_path: str, ref: str, recursive: bool = False) -> List[Dict]:
+    #     """Get repository file tree."""
+    #     owner, repo = self._parse_repo_path(repo_path)
         
-        # First get the tree SHA for the ref
-        ref_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/ref/heads/{ref}"
-        ref_response = self._make_request("GET", ref_url)
+    #     # First get the tree SHA for the ref
+    #     ref_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/ref/heads/{ref}"
+    #     ref_response = self._make_request("GET", ref_url)
         
-        if ref_response.status_code == 404:
-            # Try as a direct commit SHA
-            commit_url = f"{self.api_base_url}/repos/{owner}/{repo}/commits/{ref}"
-            commit_response = self._make_request("GET", commit_url)
-            commit_response.raise_for_status()
-            tree_sha = commit_response.json()['commit']['tree']['sha']
-        else:
-            ref_response.raise_for_status()
-            commit_sha = ref_response.json()['object']['sha']
+    #     if ref_response.status_code == 404:
+    #         # Try as a direct commit SHA
+    #         commit_url = f"{self.api_base_url}/repos/{owner}/{repo}/commits/{ref}"
+    #         commit_response = self._make_request("GET", commit_url)
+    #         commit_response.raise_for_status()
+    #         tree_sha = commit_response.json()['commit']['tree']['sha']
+    #     else:
+    #         ref_response.raise_for_status()
+    #         commit_sha = ref_response.json()['object']['sha']
             
-            # Get commit to find tree SHA
-            commit_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/commits/{commit_sha}"
-            commit_response = self._make_request("GET", commit_url)
-            commit_response.raise_for_status()
-            tree_sha = commit_response.json()['tree']['sha']
+    #         # Get commit to find tree SHA
+    #         commit_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/commits/{commit_sha}"
+    #         commit_response = self._make_request("GET", commit_url)
+    #         commit_response.raise_for_status()
+    #         tree_sha = commit_response.json()['tree']['sha']
         
-        # Get the tree
-        tree_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/trees/{tree_sha}"
-        params = {'recursive': '1' if recursive else '0'}
-        tree_response = self._make_request("GET", tree_url, params=params)
-        tree_response.raise_for_status()
+    #     # Get the tree
+    #     tree_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/trees/{tree_sha}"
+    #     params = {'recursive': '1' if recursive else '0'}
+    #     tree_response = self._make_request("GET", tree_url, params=params)
+    #     tree_response.raise_for_status()
         
-        tree_data = tree_response.json()
-        result = []
-        for item in tree_data.get('tree', []):
-            result.append({
-                'path': item['path'],
-                'type': item['type'],  # 'blob' for file, 'tree' for directory
-                'size': item.get('size', 0),
-                'sha': item['sha'],
-                'url': item.get('url')
-            })
+    #     tree_data = tree_response.json()
+    #     result = []
+    #     for item in tree_data.get('tree', []):
+    #         result.append({
+    #             'path': item['path'],
+    #             'type': item['type'],  # 'blob' for file, 'tree' for directory
+    #             'size': item.get('size', 0),
+    #             'sha': item['sha'],
+    #             'url': item.get('url')
+    #         })
         
-        return result
+    #     return result
     
     def push_commit(self, repo_path: str, branch: str, commit_message: str,
                     changes: List[Dict]) -> str:
@@ -229,127 +234,127 @@ class GitHubClient(GitClientInterface):
         
         return new_commit_sha
     
-    def create_branch(self, repo_path: str, branch_name: str, from_ref: str) -> str:
-        """Create a new branch."""
-        owner, repo = self._parse_repo_path(repo_path)
+    # def create_branch(self, repo_path: str, branch_name: str, from_ref: str) -> str:
+    #     """Create a new branch."""
+    #     owner, repo = self._parse_repo_path(repo_path)
         
-        # Get SHA of source ref
-        ref_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/ref/heads/{from_ref}"
-        ref_response = self._make_request("GET", ref_url)
+    #     # Get SHA of source ref
+    #     ref_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/ref/heads/{from_ref}"
+    #     ref_response = self._make_request("GET", ref_url)
         
-        if ref_response.status_code == 404:
-            raise GitHubClientError(f"Source ref '{from_ref}' not found")
+    #     if ref_response.status_code == 404:
+    #         raise GitHubClientError(f"Source ref '{from_ref}' not found")
         
-        ref_response.raise_for_status()
-        base_sha = ref_response.json()['object']['sha']
+    #     ref_response.raise_for_status()
+    #     base_sha = ref_response.json()['object']['sha']
         
-        # Create new branch
-        create_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/refs"
-        payload = {
-            "ref": f"refs/heads/{branch_name}",
-            "sha": base_sha
-        }
+    #     # Create new branch
+    #     create_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/refs"
+    #     payload = {
+    #         "ref": f"refs/heads/{branch_name}",
+    #         "sha": base_sha
+    #     }
         
-        create_response = self._make_request("POST", create_url, json=payload)
+    #     create_response = self._make_request("POST", create_url, json=payload)
         
-        if create_response.status_code == 422:
-            raise GitHubClientError(f"Branch '{branch_name}' already exists")
+    #     if create_response.status_code == 422:
+    #         raise GitHubClientError(f"Branch '{branch_name}' already exists")
         
-        create_response.raise_for_status()
+    #     create_response.raise_for_status()
         
-        return f"Successfully created branch '{branch_name}' from '{from_ref}'"
+    #     return f"Successfully created branch '{branch_name}' from '{from_ref}'"
     
-    def list_branches(self, repo_path: str) -> List[str]:
-        """List all branches."""
-        owner, repo = self._parse_repo_path(repo_path)
-        url = f"{self.api_base_url}/repos/{owner}/{repo}/branches"
+    # def list_branches(self, repo_path: str) -> List[str]:
+    #     """List all branches."""
+    #     owner, repo = self._parse_repo_path(repo_path)
+    #     url = f"{self.api_base_url}/repos/{owner}/{repo}/branches"
         
-        response = self._make_request("GET", url)
-        response.raise_for_status()
+    #     response = self._make_request("GET", url)
+    #     response.raise_for_status()
         
-        branches = response.json()
-        return [branch['name'] for branch in branches]
+    #     branches = response.json()
+    #     return [branch['name'] for branch in branches]
     
-    def get_commit_history(self, repo_path: str, ref: str, limit: int = 10) -> List[Dict]:
-        """Get commit history."""
-        owner, repo = self._parse_repo_path(repo_path)
-        url = f"{self.api_base_url}/repos/{owner}/{repo}/commits"
-        params = {
-            'sha': ref,
-            'per_page': min(limit, 100)
-        }
+    # def get_commit_history(self, repo_path: str, ref: str, limit: int = 10) -> List[Dict]:
+    #     """Get commit history."""
+    #     owner, repo = self._parse_repo_path(repo_path)
+    #     url = f"{self.api_base_url}/repos/{owner}/{repo}/commits"
+    #     params = {
+    #         'sha': ref,
+    #         'per_page': min(limit, 100)
+    #     }
         
-        response = self._make_request("GET", url, params=params)
-        response.raise_for_status()
+    #     response = self._make_request("GET", url, params=params)
+    #     response.raise_for_status()
         
-        commits = response.json()
-        result = []
-        for commit in commits:
-            result.append({
-                'sha': commit['sha'],
-                'short_sha': commit['sha'][:7],
-                'message': commit['commit']['message'],
-                'author': commit['commit']['author']['name'],
-                'date': commit['commit']['author']['date'],
-                'url': commit['html_url']
-            })
+    #     commits = response.json()
+    #     result = []
+    #     for commit in commits:
+    #         result.append({
+    #             'sha': commit['sha'],
+    #             'short_sha': commit['sha'][:7],
+    #             'message': commit['commit']['message'],
+    #             'author': commit['commit']['author']['name'],
+    #             'date': commit['commit']['author']['date'],
+    #             'url': commit['html_url']
+    #         })
         
-        return result
+    #     return result
     
-    def create_pull_request(self, repo_path: str, title: str, body: str,
-                           head_branch: str, base_branch: str) -> Dict[str, Any]:
-        """Create a pull request."""
-        owner, repo = self._parse_repo_path(repo_path)
-        url = f"{self.api_base_url}/repos/{owner}/{repo}/pulls"
+    # def create_pull_request(self, repo_path: str, title: str, body: str,
+    #                        head_branch: str, base_branch: str) -> Dict[str, Any]:
+    #     """Create a pull request."""
+    #     owner, repo = self._parse_repo_path(repo_path)
+    #     url = f"{self.api_base_url}/repos/{owner}/{repo}/pulls"
         
-        payload = {
-            "title": title,
-            "head": head_branch,
-            "base": base_branch,
-            "body": body
-        }
+    #     payload = {
+    #         "title": title,
+    #         "head": head_branch,
+    #         "base": base_branch,
+    #         "body": body
+    #     }
         
-        response = self._make_request("POST", url, json=payload)
+    #     response = self._make_request("POST", url, json=payload)
         
-        if response.status_code == 422:
-            raise GitHubClientError(
-                f"Could not create PR. A PR from '{head_branch}' to '{base_branch}' "
-                "may already exist or there's a validation error"
-            )
+    #     if response.status_code == 422:
+    #         raise GitHubClientError(
+    #             f"Could not create PR. A PR from '{head_branch}' to '{base_branch}' "
+    #             "may already exist or there's a validation error"
+    #         )
         
-        response.raise_for_status()
+    #     response.raise_for_status()
         
-        pr_data = response.json()
-        return {
-            'number': pr_data['number'],
-            'url': pr_data['html_url'],
-            'state': pr_data['state'],
-            'title': pr_data['title']
-        }
+    #     pr_data = response.json()
+    #     return {
+    #         'number': pr_data['number'],
+    #         'url': pr_data['html_url'],
+    #         'state': pr_data['state'],
+    #         'title': pr_data['title']
+    #     }
     
-    def get_repository_info(self, repo_path: str) -> Dict[str, Any]:
-        """Get repository information."""
-        owner, repo = self._parse_repo_path(repo_path)
-        url = f"{self.api_base_url}/repos/{owner}/{repo}"
+    # def get_repository_info(self, repo_path: str) -> Dict[str, Any]:
+    #     """Get repository information."""
+    #     owner, repo = self._parse_repo_path(repo_path)
+    #     url = f"{self.api_base_url}/repos/{owner}/{repo}"
         
-        response = self._make_request("GET", url)
-        response.raise_for_status()
+    #     response = self._make_request("GET", url)
+    #     response.raise_for_status()
         
-        data = response.json()
-        return {
-            'name': data['name'],
-            'full_name': data['full_name'],
-            'description': data.get('description'),
-            'language': data.get('language'),
-            'stars': data['stargazers_count'],
-            'forks': data['forks_count'],
-            'open_issues': data['open_issues_count'],
-            'default_branch': data['default_branch'],
-            'created_at': data['created_at'],
-            'updated_at': data['updated_at'],
-            'url': data['html_url'],
-            'private': data['private']
-        }
+    #     data = response.json()
+    #     return {
+    #         'name': data['name'],
+    #         'full_name': data['full_name'],
+    #         'description': data.get('description'),
+    #         'language': data.get('language'),
+    #         'stars': data['stargazers_count'],
+    #         'forks': data['forks_count'],
+    #         'open_issues': data['open_issues_count'],
+    #         'default_branch': data['default_branch'],
+    #         'created_at': data['created_at'],
+    #         'updated_at': data['updated_at'],
+    #         'url': data['html_url'],
+    #         'private': data['private']
+    #     }
 
     def get_pr_base_sha(payload):
         base_sha = payload.get("pull_request", {}).get("base", {}).get("sha")

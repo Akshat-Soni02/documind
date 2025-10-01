@@ -3,15 +3,15 @@ import base64
 import requests
 from typing import List, Dict, Any, Optional
 from urllib.parse import quote
-from git_client import GitClientInterface
-
+from .git_client import GitClient
+from config import Config
 
 class GitLabClientError(Exception):
     """Custom exception for GitLab client errors."""
     pass
 
 
-class GitLabClient(GitClientInterface):
+class GitLabClient(GitClient):
     """
     GitLab-specific implementation of the GitClientInterface.
     Handles all GitLab API interactions.
@@ -25,12 +25,12 @@ class GitLabClient(GitClientInterface):
             token: GitLab personal access token (defaults to GITLAB_TOKEN env var)
             gitlab_url: GitLab instance URL (defaults to gitlab.com or GITLAB_URL env var)
         """
-        self.token = token or os.getenv('GITLAB_TOKEN')
-        self.gitlab_url = gitlab_url or os.getenv('GITLAB_URL', 'https://gitlab.com')
+        self.token = token or Config.gitlab_pat
+        self.gitlab_url = gitlab_url or Config.gitlab_url
 
         if not self.token:
             raise GitLabClientError(
-                "Missing GitLab token. Please set GITLAB_TOKEN environment variable."
+                "missing GitLab token. Please set GITLAB_PAT environment variable."
             )
 
         # Remove trailing slash from URL
@@ -128,44 +128,44 @@ class GitLabClient(GitClientInterface):
             'commits': len(data.get('commits', []))
         }
 
-    def get_repository_tree(self, repo_path: str, ref: str, recursive: bool = False) -> List[Dict]:
-        """Get repository file tree."""
-        project_id = self._get_project_id(repo_path)
-        url = f"{self.api_base_url}/projects/{project_id}/repository/tree"
+    # def get_repository_tree(self, repo_path: str, ref: str, recursive: bool = False) -> List[Dict]:
+    #     """Get repository file tree."""
+    #     project_id = self._get_project_id(repo_path)
+    #     url = f"{self.api_base_url}/projects/{project_id}/repository/tree"
 
-        params = {
-            'ref': ref,
-            'recursive': str(recursive).lower(),
-            'per_page': 100
-        }
+    #     params = {
+    #         'ref': ref,
+    #         'recursive': str(recursive).lower(),
+    #         'per_page': 100
+    #     }
 
-        all_items = []
-        page = 1
+    #     all_items = []
+    #     page = 1
 
-        while True:
-            params['page'] = page
-            response = self._make_request("GET", url, params=params)
-            response.raise_for_status()
+    #     while True:
+    #         params['page'] = page
+    #         response = self._make_request("GET", url, params=params)
+    #         response.raise_for_status()
 
-            items = response.json()
-            if not items:
-                break
+    #         items = response.json()
+    #         if not items:
+    #             break
 
-            for item in items:
-                all_items.append({
-                    'path': item['path'],
-                    'type': item['type'],
-                    'size': 0,
-                    'sha': item['id'],
-                    'mode': item['mode']
-                })
+    #         for item in items:
+    #             all_items.append({
+    #                 'path': item['path'],
+    #                 'type': item['type'],
+    #                 'size': 0,
+    #                 'sha': item['id'],
+    #                 'mode': item['mode']
+    #             })
 
-            if 'x-next-page' not in response.headers or not response.headers['x-next-page']:
-                break
+    #         if 'x-next-page' not in response.headers or not response.headers['x-next-page']:
+    #             break
 
-            page += 1
+    #         page += 1
 
-        return all_items
+    #     return all_items
 
     def push_commit(self, repo_path: str, branch: str, commit_message: str,
                     changes: List[Dict]) -> str:
@@ -214,220 +214,220 @@ class GitLabClient(GitClientInterface):
         commit_data = response.json()
         return commit_data['id']
 
-    def create_branch(self, repo_path: str, branch_name: str, from_ref: str) -> str:
-        """Create a new branch."""
-        project_id = self._get_project_id(repo_path)
-        url = f"{self.api_base_url}/projects/{project_id}/repository/branches"
+    # def create_branch(self, repo_path: str, branch_name: str, from_ref: str) -> str:
+    #     """Create a new branch."""
+    #     project_id = self._get_project_id(repo_path)
+    #     url = f"{self.api_base_url}/projects/{project_id}/repository/branches"
 
-        params = {
-            'branch': branch_name,
-            'ref': from_ref
-        }
+    #     params = {
+    #         'branch': branch_name,
+    #         'ref': from_ref
+    #     }
 
-        response = self._make_request("POST", url, params=params)
+    #     response = self._make_request("POST", url, params=params)
 
-        if response.status_code == 400:
-            raise GitLabClientError(f"Branch '{branch_name}' already exists or invalid ref")
+    #     if response.status_code == 400:
+    #         raise GitLabClientError(f"Branch '{branch_name}' already exists or invalid ref")
 
-        response.raise_for_status()
-        return f"Successfully created branch '{branch_name}' from '{from_ref}'"
+    #     response.raise_for_status()
+    #     return f"Successfully created branch '{branch_name}' from '{from_ref}'"
 
-    def list_branches(self, repo_path: str) -> List[str]:
-        """List all branches."""
-        project_id = self._get_project_id(repo_path)
-        url = f"{self.api_base_url}/projects/{project_id}/repository/branches"
+    # def list_branches(self, repo_path: str) -> List[str]:
+    #     """List all branches."""
+    #     project_id = self._get_project_id(repo_path)
+    #     url = f"{self.api_base_url}/projects/{project_id}/repository/branches"
 
-        all_branches = []
-        page = 1
+    #     all_branches = []
+    #     page = 1
 
-        while True:
-            params = {'page': page, 'per_page': 100}
-            response = self._make_request("GET", url, params=params)
-            response.raise_for_status()
+    #     while True:
+    #         params = {'page': page, 'per_page': 100}
+    #         response = self._make_request("GET", url, params=params)
+    #         response.raise_for_status()
 
-            branches = response.json()
-            if not branches:
-                break
+    #         branches = response.json()
+    #         if not branches:
+    #             break
 
-            all_branches.extend([branch['name'] for branch in branches])
+    #         all_branches.extend([branch['name'] for branch in branches])
 
-            if 'x-next-page' not in response.headers or not response.headers['x-next-page']:
-                break
+    #         if 'x-next-page' not in response.headers or not response.headers['x-next-page']:
+    #             break
 
-            page += 1
+    #         page += 1
 
-        return all_branches
+    #     return all_branches
 
-    def get_commit_history(self, repo_path: str, ref: str, limit: int = 10) -> List[Dict]:
-        """Get commit history."""
-        project_id = self._get_project_id(repo_path)
-        url = f"{self.api_base_url}/projects/{project_id}/repository/commits"
+    # def get_commit_history(self, repo_path: str, ref: str, limit: int = 10) -> List[Dict]:
+    #     """Get commit history."""
+    #     project_id = self._get_project_id(repo_path)
+    #     url = f"{self.api_base_url}/projects/{project_id}/repository/commits"
 
-        params = {
-            'ref_name': ref,
-            'per_page': min(limit, 100)
-        }
+    #     params = {
+    #         'ref_name': ref,
+    #         'per_page': min(limit, 100)
+    #     }
 
-        response = self._make_request("GET", url, params=params)
-        response.raise_for_status()
+    #     response = self._make_request("GET", url, params=params)
+    #     response.raise_for_status()
 
-        commits = response.json()
-        result = []
+    #     commits = response.json()
+    #     result = []
 
-        for commit in commits:
-            result.append({
-                'sha': commit['id'],
-                'short_sha': commit['short_id'],
-                'message': commit['message'],
-                'author': commit['author_name'],
-                'date': commit['created_at'],
-                'url': commit['web_url']
-            })
+    #     for commit in commits:
+    #         result.append({
+    #             'sha': commit['id'],
+    #             'short_sha': commit['short_id'],
+    #             'message': commit['message'],
+    #             'author': commit['author_name'],
+    #             'date': commit['created_at'],
+    #             'url': commit['web_url']
+    #         })
 
-        return result
+    #     return result
 
-    def create_pull_request(self, repo_path: str, title: str, body: str,
-                           head_branch: str, base_branch: str) -> Dict[str, Any]:
-        """
-        Create a merge request (GitLab's equivalent of pull request).
-        """
-        project_id = self._get_project_id(repo_path)
-        url = f"{self.api_base_url}/projects/{project_id}/merge_requests"
+    # def create_pull_request(self, repo_path: str, title: str, body: str,
+    #                        head_branch: str, base_branch: str) -> Dict[str, Any]:
+    #     """
+    #     Create a merge request (GitLab's equivalent of pull request).
+    #     """
+    #     project_id = self._get_project_id(repo_path)
+    #     url = f"{self.api_base_url}/projects/{project_id}/merge_requests"
 
-        payload = {
-            "source_branch": head_branch,
-            "target_branch": base_branch,
-            "title": title,
-            "description": body,
-            "remove_source_branch": False
-        }
+    #     payload = {
+    #         "source_branch": head_branch,
+    #         "target_branch": base_branch,
+    #         "title": title,
+    #         "description": body,
+    #         "remove_source_branch": False
+    #     }
 
-        response = self._make_request("POST", url, json=payload)
+    #     response = self._make_request("POST", url, json=payload)
 
-        if response.status_code == 409:
-            raise GitLabClientError(
-                f"Could not create MR. A merge request from '{head_branch}' to '{base_branch}' "
-                "may already exist"
-            )
+    #     if response.status_code == 409:
+    #         raise GitLabClientError(
+    #             f"Could not create MR. A merge request from '{head_branch}' to '{base_branch}' "
+    #             "may already exist"
+    #         )
 
-        if response.status_code == 400:
-            error_msg = response.json().get('message', 'Unknown validation error')
-            raise GitLabClientError(f"Could not create MR: {error_msg}")
+    #     if response.status_code == 400:
+    #         error_msg = response.json().get('message', 'Unknown validation error')
+    #         raise GitLabClientError(f"Could not create MR: {error_msg}")
 
-        response.raise_for_status()
-        mr_data = response.json()
+    #     response.raise_for_status()
+    #     mr_data = response.json()
 
-        return {
-            'number': mr_data['iid'],
-            'url': mr_data['web_url'],
-            'state': mr_data['state'],
-            'title': mr_data['title']
-        }
+    #     return {
+    #         'number': mr_data['iid'],
+    #         'url': mr_data['web_url'],
+    #         'state': mr_data['state'],
+    #         'title': mr_data['title']
+    #     }
 
-    def get_repository_info(self, repo_path: str) -> Dict[str, Any]:
-        """Get repository information."""
-        project_id = self._get_project_id(repo_path)
-        url = f"{self.api_base_url}/projects/{project_id}"
+    # def get_repository_info(self, repo_path: str) -> Dict[str, Any]:
+    #     """Get repository information."""
+    #     project_id = self._get_project_id(repo_path)
+    #     url = f"{self.api_base_url}/projects/{project_id}"
 
-        response = self._make_request("GET", url)
-        response.raise_for_status()
-        data = response.json()
+    #     response = self._make_request("GET", url)
+    #     response.raise_for_status()
+    #     data = response.json()
 
-        return {
-            'name': data['name'],
-            'full_name': data['path_with_namespace'],
-            'description': data.get('description'),
-            'language': None,
-            'stars': data['star_count'],
-            'forks': data['forks_count'],
-            'open_issues': data.get('open_issues_count', 0),
-            'default_branch': data['default_branch'],
-            'created_at': data['created_at'],
-            'updated_at': data['last_activity_at'],
-            'url': data['web_url'],
-            'private': data['visibility'] == 'private'
-        }
+    #     return {
+    #         'name': data['name'],
+    #         'full_name': data['path_with_namespace'],
+    #         'description': data.get('description'),
+    #         'language': None,
+    #         'stars': data['star_count'],
+    #         'forks': data['forks_count'],
+    #         'open_issues': data.get('open_issues_count', 0),
+    #         'default_branch': data['default_branch'],
+    #         'created_at': data['created_at'],
+    #         'updated_at': data['last_activity_at'],
+    #         'url': data['web_url'],
+    #         'private': data['visibility'] == 'private'
+    #     }
 
-    def get_merge_requests(self, repo_path: str, state: str = 'opened',
-                          limit: int = 20) -> List[Dict]:
-        """
-        Get merge requests for the repository.
+    # def get_merge_requests(self, repo_path: str, state: str = 'opened',
+    #                       limit: int = 20) -> List[Dict]:
+    #     """
+    #     Get merge requests for the repository.
 
-        Args:
-            repo_path: Repository identifier
-            state: 'opened', 'closed', 'merged', or 'all'
-            limit: Maximum number of MRs to retrieve
+    #     Args:
+    #         repo_path: Repository identifier
+    #         state: 'opened', 'closed', 'merged', or 'all'
+    #         limit: Maximum number of MRs to retrieve
 
-        Returns:
-            List of merge request dictionaries
-        """
-        project_id = self._get_project_id(repo_path)
-        url = f"{self.api_base_url}/projects/{project_id}/merge_requests"
+    #     Returns:
+    #         List of merge request dictionaries
+    #     """
+    #     project_id = self._get_project_id(repo_path)
+    #     url = f"{self.api_base_url}/projects/{project_id}/merge_requests"
 
-        params = {
-            'state': state,
-            'per_page': min(limit, 100)
-        }
+    #     params = {
+    #         'state': state,
+    #         'per_page': min(limit, 100)
+    #     }
 
-        response = self._make_request("GET", url, params=params)
-        response.raise_for_status()
+    #     response = self._make_request("GET", url, params=params)
+    #     response.raise_for_status()
 
-        mrs = response.json()
-        result = []
+    #     mrs = response.json()
+    #     result = []
 
-        for mr in mrs:
-            result.append({
-                'id': mr['iid'],
-                'title': mr['title'],
-                'state': mr['state'],
-                'author': mr['author']['name'],
-                'source_branch': mr['source_branch'],
-                'target_branch': mr['target_branch'],
-                'url': mr['web_url'],
-                'created_at': mr['created_at'],
-                'updated_at': mr['updated_at']
-            })
+    #     for mr in mrs:
+    #         result.append({
+    #             'id': mr['iid'],
+    #             'title': mr['title'],
+    #             'state': mr['state'],
+    #             'author': mr['author']['name'],
+    #             'source_branch': mr['source_branch'],
+    #             'target_branch': mr['target_branch'],
+    #             'url': mr['web_url'],
+    #             'created_at': mr['created_at'],
+    #             'updated_at': mr['updated_at']
+    #         })
 
-        return result
+    #     return result
 
-    def get_pipelines(self, repo_path: str, ref: Optional[str] = None,
-                     limit: int = 10) -> List[Dict]:
-        """
-        Get CI/CD pipelines for the repository.
+    # def get_pipelines(self, repo_path: str, ref: Optional[str] = None,
+    #                  limit: int = 10) -> List[Dict]:
+    #     """
+    #     Get CI/CD pipelines for the repository.
 
-        Args:
-            repo_path: Repository identifier
-            ref: Branch/tag name to filter by (optional)
-            limit: Maximum number of pipelines to retrieve
+    #     Args:
+    #         repo_path: Repository identifier
+    #         ref: Branch/tag name to filter by (optional)
+    #         limit: Maximum number of pipelines to retrieve
 
-        Returns:
-            List of pipeline dictionaries
-        """
-        project_id = self._get_project_id(repo_path)
-        url = f"{self.api_base_url}/projects/{project_id}/pipelines"
+    #     Returns:
+    #         List of pipeline dictionaries
+    #     """
+    #     project_id = self._get_project_id(repo_path)
+    #     url = f"{self.api_base_url}/projects/{project_id}/pipelines"
 
-        params = {'per_page': min(limit, 100)}
-        if ref:
-            params['ref'] = ref
+    #     params = {'per_page': min(limit, 100)}
+    #     if ref:
+    #         params['ref'] = ref
 
-        response = self._make_request("GET", url, params=params)
-        response.raise_for_status()
+    #     response = self._make_request("GET", url, params=params)
+    #     response.raise_for_status()
 
-        pipelines = response.json()
-        result = []
+    #     pipelines = response.json()
+    #     result = []
 
-        for pipeline in pipelines:
-            result.append({
-                'id': pipeline['id'],
-                'status': pipeline['status'],
-                'ref': pipeline['ref'],
-                'sha': pipeline['sha'],
-                'url': pipeline['web_url'],
-                'created_at': pipeline['created_at'],
-                'updated_at': pipeline['updated_at']
-            })
+    #     for pipeline in pipelines:
+    #         result.append({
+    #             'id': pipeline['id'],
+    #             'status': pipeline['status'],
+    #             'ref': pipeline['ref'],
+    #             'sha': pipeline['sha'],
+    #             'url': pipeline['web_url'],
+    #             'created_at': pipeline['created_at'],
+    #             'updated_at': pipeline['updated_at']
+    #         })
 
-        return result
+    #     return result
 
     def get_pr_base_sha(payload):
         base_sha = ""

@@ -2,9 +2,21 @@ import base64
 import json
 from flask import Flask, request
 import logging
+from config import Config
 from packages.logger import logger_setup
+from packages.git_clients.github_client import GitHubClient
+from packages.git_clients.gitlab_client import GitLabClient
+from packages.git_clients.factory import get_safe_content
+
 
 app = Flask(__name__)
+app.config.from_object(Config)
+
+# health check endpoint
+@app.route('/health', methods=['GET'])
+def health_check():
+    print("health hit")
+    return 'OK', 200
 
 # --- Main Pub/Sub Push Endpoint ---
 
@@ -45,24 +57,42 @@ def workflow_call():
         return 'Internal Server Error', 500
 
 
+# testing endpoints
+
 @app.route('/gitlab/push', methods=['POST']) 
 def inspect_gitlab_event():
     print("gitlab hit")
-    payload = request.get_json()  # <-- note the parentheses
+    payload = request.get_json()
     print(payload)
     return '', 200
 
 @app.route('/github/push', methods=['POST']) 
 def inspect_github_event():
     print("github hit")
-    payload = request.get_json()  # <-- note the parentheses
+    payload = request.get_json()
     print(payload)
     return '', 200
 
-@app.route('/health', methods=['GET'])
-def health_check():
-    print("health hit")
-    return 'OK', 200
+@app.route('/github/apis', methods=['POST'])
+def check_github_apis():
+    active_git_client = GitHubClient()
+    file_data = active_git_client.get_file_content("Akshat-Soni02/events-test-repo","test.js", "feat/test-branch")
+    safe_data = get_safe_content(file_data, "test.js")
+    print("github apis hit")
+    return safe_data, 200
+
+@app.route('/gitlab/apis', methods=['POST'])
+def check_gitlab_apis():
+    active_git_client = GitLabClient()
+    file_data = active_git_client.get_file_content("akshat.soni3/test-gitlab","README.md", "main")
+    safe_data = get_safe_content(file_data, "README.md")
+    print("gitlab apis hit")
+    return safe_data, 200
+
+# required git operations in application
+# get file's content, - checked for github, gitlab
+# get a push's changed files - 
+# put a commit to remote 
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=8080)
+    app.run(host=app.config['HOST'], port=app.config['PORT'])

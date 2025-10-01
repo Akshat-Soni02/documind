@@ -1,11 +1,12 @@
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional
 
+# required git operations in application
+# get file's content, get a push's changed files, put a commit to remote 
 
-class GitClientInterface(ABC):
+class GitClient(ABC):
     """
     An interface defining the contract for all Git provider operations.
-    The agent core will only ever interact with this interface.
     """
 
     @abstractmethod
@@ -51,28 +52,28 @@ class GitClientInterface(ABC):
         """
         pass
 
-    @abstractmethod
-    def get_repository_tree(self, repo_path: str, ref: str, recursive: bool = False) -> List[Dict]:
-        """
-        Gets the file and directory structure of the repository.
+    # @abstractmethod
+    # def get_repository_tree(self, repo_path: str, ref: str, recursive: bool = False) -> List[Dict]:
+    #     """
+    #     Gets the file and directory structure of the repository.
 
-        Args:
-            repo_path: Repository identifier
-            ref: Branch name, tag, or commit SHA
-            recursive: Whether to recursively fetch all subdirectories
+    #     Args:
+    #         repo_path: Repository identifier
+    #         ref: Branch name, tag, or commit SHA
+    #         recursive: Whether to recursively fetch all subdirectories
 
-        Returns:
-            List of dictionaries with structure:
-            [
-                {
-                    'path': 'file/path',
-                    'type': 'blob|tree',
-                    'size': int,
-                    'sha': 'commit_sha'
-                }
-            ]
-        """
-        pass
+    #     Returns:
+    #         List of dictionaries with structure:
+    #         [
+    #             {
+    #                 'path': 'file/path',
+    #                 'type': 'blob|tree',
+    #                 'size': int,
+    #                 'sha': 'commit_sha'
+    #             }
+    #         ]
+    #     """
+    #     pass
 
     @abstractmethod
     def push_commit(self, repo_path: str, branch: str, commit_message: str,
@@ -98,93 +99,93 @@ class GitClientInterface(ABC):
         """
         pass
 
-    @abstractmethod
-    def create_branch(self, repo_path: str, branch_name: str, from_ref: str) -> str:
-        """
-        Creates a new branch from an existing reference.
+    # @abstractmethod
+    # def create_branch(self, repo_path: str, branch_name: str, from_ref: str) -> str:
+    #     """
+    #     Creates a new branch from an existing reference.
 
-        Args:
-            repo_path: Repository identifier
-            branch_name: Name for new branch
-            from_ref: Source branch/commit to create from
+    #     Args:
+    #         repo_path: Repository identifier
+    #         branch_name: Name for new branch
+    #         from_ref: Source branch/commit to create from
 
-        Returns:
-            Success message with branch details
-        """
-        pass
+    #     Returns:
+    #         Success message with branch details
+    #     """
+    #     pass
 
-    @abstractmethod
-    def list_branches(self, repo_path: str) -> List[str]:
-        """
-        Lists all branches in the repository.
+    # @abstractmethod
+    # def list_branches(self, repo_path: str) -> List[str]:
+    #     """
+    #     Lists all branches in the repository.
 
-        Args:
-            repo_path: Repository identifier
+    #     Args:
+    #         repo_path: Repository identifier
 
-        Returns:
-            List of branch names
-        """
-        pass
+    #     Returns:
+    #         List of branch names
+    #     """
+    #     pass
 
-    @abstractmethod
-    def get_commit_history(self, repo_path: str, ref: str, limit: int = 10) -> List[Dict]:
-        """
-        Gets recent commit history for a branch.
+    # @abstractmethod
+    # def get_commit_history(self, repo_path: str, ref: str, limit: int = 10) -> List[Dict]:
+    #     """
+    #     Gets recent commit history for a branch.
 
-        Args:
-            repo_path: Repository identifier
-            ref: Branch name or commit SHA
-            limit: Maximum number of commits to retrieve
+    #     Args:
+    #         repo_path: Repository identifier
+    #         ref: Branch name or commit SHA
+    #         limit: Maximum number of commits to retrieve
 
-        Returns:
-            List of commit dictionaries with structure:
-            [
-                {
-                    'sha': 'commit_sha',
-                    'message': 'commit message',
-                    'author': 'author name',
-                    'date': 'ISO date string',
-                    'url': 'commit url'
-                }
-            ]
-        """
-        pass
+    #     Returns:
+    #         List of commit dictionaries with structure:
+    #         [
+    #             {
+    #                 'sha': 'commit_sha',
+    #                 'message': 'commit message',
+    #                 'author': 'author name',
+    #                 'date': 'ISO date string',
+    #                 'url': 'commit url'
+    #             }
+    #         ]
+    #     """
+    #     pass
 
-    @abstractmethod
-    def create_pull_request(self, repo_path: str, title: str, body: str,
-                           head_branch: str, base_branch: str) -> Dict[str, Any]:
-        """
-        Creates a pull/merge request.
+    # @abstractmethod
+    # def create_pull_request(self, repo_path: str, title: str, body: str,
+    #                        head_branch: str, base_branch: str) -> Dict[str, Any]:
+    #     """
+    #     Creates a pull/merge request.
 
-        Args:
-            repo_path: Repository identifier
-            title: PR title
-            body: PR description
-            head_branch: Source branch
-            base_branch: Target branch
+    #     Args:
+    #         repo_path: Repository identifier
+    #         title: PR title
+    #         body: PR description
+    #         head_branch: Source branch
+    #         base_branch: Target branch
 
-        Returns:
-            Dictionary with PR details:
-            {
-                'number': int,
-                'url': 'pr_url',
-                'state': 'open|closed|merged'
-            }
-        """
-        pass
+    #     Returns:
+    #         Dictionary with PR details:
+    #         {
+    #             'number': int,
+    #             'url': 'pr_url',
+    #             'state': 'open|closed|merged'
+    #         }
+    #     """
+    #     pass
 
-    @abstractmethod
-    def get_repository_info(self, repo_path: str) -> Dict[str, Any]:
-        """
-        Gets basic repository information.
+    # @abstractmethod
+    # def get_repository_info(self, repo_path: str) -> Dict[str, Any]:
+    #     """
+    #     Gets basic repository information.
 
-        Args:
-            repo_path: Repository identifier
+    #     Args:
+    #         repo_path: Repository identifier
 
-        Returns:
-            Dictionary with repository metadata
-        """
-        pass
+    #     Returns:
+    #         Dictionary with repository metadata
+    #     """
+    #     pass
 
     @abstractmethod
     def validate_event(self, event_type: str, repo_config: dict, payload: dict) -> bool:
