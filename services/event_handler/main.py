@@ -1,8 +1,8 @@
-from packages.dto.repo_config import repo_config
+from packages.dto.repo_config import RepoConfig
 from packages.git_clients.factory import get_git_client
-from packages.enums import git_client, git_event_type
+from packages.enums import GitClientEnum, GitEventTypeEnum
 
-from agent_core import dispatcher
+from agent_core import Dispatcher
 import logging
 
 logger = logging.getLogger('DocuMind_Server')
@@ -64,35 +64,35 @@ def event_handler(event):
     git_client_instance = None
 
     # Route the event based on its source
-    if source == git_client.GITHUB:
+    if source == GitClientEnum.GITHUB:
         # Handle GitHub events
-        repo_config_instance = repo_config(event, git_client.GITHUB)
-        git_client_instance = get_git_client(git_client.GITHUB)
+        repo_config_instance = RepoConfig(event, GitClientEnum.GITHUB)
+        git_client_instance = get_git_client(GitClientEnum.GITHUB)
 
         if event_type == 'push':
             # Validate and process GitHub push events
-            if git_client_instance.validate_event(git_event_type.PUSH, repo_config_instance, event):
+            if git_client_instance.validate_event(GitEventTypeEnum.PUSH, repo_config_instance, event):
                 logger.info("Valid push event from GitHub, running workflow")
         elif event_type == 'pull_request':
             # Validate and process GitHub pull request label events
-            if git_client_instance.validate_event(git_event_type.PR_LABEL, repo_config_instance, event):
+            if git_client_instance.validate_event(GitEventTypeEnum.PR_LABEL, repo_config_instance, event):
                 logger.info("Valid pull request label event from GitHub, running workflow")
         else:
             # Log unhandled GitHub event types
             logger.warning(f"Received unhandled GitHub event type: {event_type}")
 
-    elif source == git_client.GITLAB:
+    elif source == GitClientEnum.GITLAB:
         # Handle GitLab events
-        repo_config_instance = repo_config(event, git_client.GITLAB)
-        git_client_instance = get_git_client(git_client.GITLAB)
+        repo_config_instance = RepoConfig(event, GitClientEnum.GITLAB)
+        git_client_instance = get_git_client(GitClientEnum.GITLAB)
 
         if event_type == 'Push Hook':
             # Validate and process GitLab push events
-            if git_client_instance.validate_event(git_event_type.PUSH, repo_config_instance, event):
+            if git_client_instance.validate_event(GitEventTypeEnum.PUSH, repo_config_instance, event):
                 logger.info("Valid push event from GitLab, running workflow")
         elif event_type == 'Merge Request Hook':
             # Validate and process GitLab merge request label events
-            if git_client_instance.validate_event(git_event_type.PR_LABEL, repo_config_instance, event):
+            if git_client_instance.validate_event(GitEventTypeEnum.PR_LABEL, repo_config_instance, event):
                 logger.info("Valid merge request label event from GitLab, running workflow")
         else:
             # Log unhandled GitLab event types

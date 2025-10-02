@@ -1,5 +1,5 @@
 import logging
-from packages.enums import agents as workflow_agents, features as repo_features
+from packages.enums import AgentsEnum
 
 logger = logging.getLogger('DocuMind_Server')
 
@@ -23,7 +23,7 @@ logger = logging.getLogger('DocuMind_Server')
 # ab repo -> yes
 # bc repo -> yes
 
-class dispatcher:
+class Dispatcher:
 
     def __init__(self, git_client, repo_config):
         self.git_client = git_client
@@ -66,20 +66,20 @@ class dispatcher:
             })
 
         for agent in self.repo_config.get('agents', {}):
-            if agent == workflow_agents.TEST_GEN:
+            if agent == AgentsEnum.TEST_GEN:
                 # include all files except the yml or json files
                 test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
                 # activate respective agent
-            elif agent == workflow_agents.API_DOC:
+            elif agent == AgentsEnum.API_DOC:
                 # include all files excpet the *.test.* files or json
                 api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
                 # activate respective agent
-            elif agent == workflow_agents.CODE_ARCH:
+            elif agent == AgentsEnum.CODE_ARCH:
                 # include all files except the *.test.* files or .yml files or .json files
                 code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
                 # activate respective agent
 
-            # elif agent == workflow_agents.README:
+            # elif agent == AgentsEnum.README:
                 
         # somehow consolidation will be after this but don't know how
 
