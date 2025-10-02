@@ -429,16 +429,31 @@ class GitLabClient(GitClient):
 
     #     return result
 
-    def get_pr_base_sha(payload):
-        base_sha = ""
+    def get_pr_base_sha(self, payload):
+        source_branch = payload.get('object_attributes', {}).get('source_branch')
+        target_branch = payload.get('object_attributes', {}).get('target_branch')
+        project_id = payload.get('project', {}).get('id')
+
+        url = f"{self.api_base_url}/projects/{project_id}/repository/compare"
+
+        params = {
+            'from': target_branch,
+            'to': source_branch
+        }
+
+        response = self._make_request("GET", url, params=params)
+        response.raise_for_status()
+        data = response.json()
+
+        base_sha = data.get('diff_refs', {}).get('base_sha')
         return base_sha
 
-    def get_pr_head_sha(payload):
-        head_sha = ""
+    def get_pr_head_sha(self, payload):
+        head_sha = payload.get('object_attributes', {}).get('last_commit', {}).get('id')
         return head_sha
 
-    def get_repo_path(payload):
-        repo_path = ""
+    def get_repo_path(self,payload):
+        repo_path = payload.get('project', {}).get('path_with_namespace')
         return repo_path
 
     def validate_event(self, event_type: str, repo_config: dict, payload: dict) -> bool:

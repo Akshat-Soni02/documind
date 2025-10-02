@@ -7,6 +7,7 @@ from packages.logger import logger_setup
 from packages.git_clients.github_client import GitHubClient
 from packages.git_clients.gitlab_client import GitLabClient
 from packages.git_clients.factory import get_safe_content
+from services.event_handler.main import event_handler
 
 
 app = Flask(__name__)
@@ -40,10 +41,8 @@ def workflow_call():
     try:
         message_data = envelope['message']['data']
         message_payload_str = base64.b64decode(message_data).decode('utf-8')
-        payload_json = json.loads(message_payload_str)
-
-        
-
+        event = json.loads(message_payload_str)
+        event_handler(event)
         # Acknowledge the message by returning a 200 status code.
         # This tells Pub/Sub that the message has been successfully processed.
         return 'OK', 200

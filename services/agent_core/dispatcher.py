@@ -1,5 +1,6 @@
 import logging
 from packages.enums import AgentsEnum
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 logger = logging.getLogger('DocuMind_Server')
 
@@ -32,26 +33,22 @@ class Dispatcher:
     def label_dispatcher(self, payload):
         """
         Method to handle operations triggered by a label event.
+        Executes all agents in parallel and consolidates their outputs.
         """
-        # first it gets sha for base and pr's head and call
-        # the git diff tool to get the changed files (from both
-        # base and pr to get before and after files) and then
-        # again uses the git tool to fetch those files, then uses
-        # file extensions to appropriately form inputs for each agents
-
         if not payload:
-            logger.warning("payload missing for dispatcher")
+            logger.warning("Payload missing for dispatcher")
             return
 
         base_sha = self.git_client.get_pr_base_sha(payload)
         head_sha = self.git_client.get_pr_head_sha(payload)
         repo_path = self.git_client.get_repo_path(payload)
 
-        logger.info(f"processing label dispatch for repo: {repo_path}, from base {base_sha} to head {head_sha}")
+        logger.info(f"Processing label dispatch for repo: {repo_path}, from base {base_sha} to head {head_sha}")
 
-        # todo: implement get file diff
-        changed_files = self.git_client.get_file_diff(repo_path, base_sha, head_sha)
-        logger.info(f"found {len(changed_files)} changed files")
+        changed_files_obj = self.git_client.get_file_diff(repo_path, base_sha, head_sha)
+        changed_files = changed_files_obj.get('files', [])
+
+        logger.info(f"Found {len(changed_files)} changed files")
 
         workflow_input = []
 
@@ -65,33 +62,60 @@ class Dispatcher:
                 'after_content': after_content
             })
 
-        for agent in self.repo_config.get('agents', {}):
-            if agent == AgentsEnum.TEST_GEN:
-                # include all files except the yml or json files
-                test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
-                # activate respective agent
-            elif agent == AgentsEnum.API_DOC:
-                # include all files excpet the *.test.* files or json
-                api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
-                # activate respective agent
-            elif agent == AgentsEnum.CODE_ARCH:
-                # include all files except the *.test.* files or .yml files or .json files
-                code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
-                # activate respective agent
+        # Simulating agent processing
+        def run_agent(agent, files):
+            logger.info(f"Running agent: {agent}")
+            result = agent.process(files)
+            logger.info(f"Agent {agent} completed")
+            return agent, result
 
-            # elif agent == AgentsEnum.README:
-                
-        # somehow consolidation will be after this but don't know how
+        # Prepare agents and their respective file filters
+        agent_tasks = []
+        with ThreadPoolExecutor() as executor:
+            for agent in self.repo_config.get('agents', {}):
+                if agent == AgentsEnum.TEST_GEN:
+                    # Include all files except YAML or JSON files
+                    test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
+                    agent_tasks.append(executor.submit(run_agent, agent, test_gen_files))
+                elif agent == AgentsEnum.API_DOC:
+                    # Include all files except *.test.* files or JSON files
+                    api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
+                    agent_tasks.append(executor.submit(run_agent, agent, api_doc_files))
+                elif agent == AgentsEnum.CODE_ARCH:
+                    # Include all files except *.test.* files, YAML files, or JSON files
+                    code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
+                    agent_tasks.append(executor.submit(run_agent, agent, code_arch_files))
+                elif agent == AgentsEnum.README:
+                    # Include all files (example logic, adjust as needed)
+                    readme_files = workflow_input
+                    agent_tasks.append(executor.submit(run_agent, agent, readme_files))
+
+            # Wait for all agents to complete and collect their outputs
+            agent_outputs = {}
+            for future in as_completed(agent_tasks):
+                try:
+                    agent, result = future.result()
+                    agent_outputs[agent] = result
+                except Exception as e:
+                    logger.error(f"Error while running agent: {e}")
+
+        # Consolidate outputs from all agents
+        logger.info("Consolidating outputs from all agents")
+        consolidated_output = self.consolidate_outputs(agent_outputs)
+
+        # Perform any final actions with the consolidated output
+        logger.info("Consolidation complete")
+        return consolidated_output
 
     # this on hold for now
 
-    def baseline_commit_dispatcher(self):
+    def baseline_commit_dispatcher(self, payload):
         """
         Method to handle operations triggered by a baseline commit event.
         """
         pass
 
-    def push_dispatcher(self):
+    def push_dispatcher(self, payload):
         """
         Method to handle operations triggered by a push event.
         """
@@ -101,7 +125,7 @@ class Dispatcher:
         logger.info("processing push dispatch")
 
         # 1. Extract necessary info from the push payload
-        repo_path = payload.get("repository", {}).get("full_name")
+        repo_path = self.git_client.get_repo_path(payload)
         before_sha = payload.get("before")
         after_sha = payload.get("after")
 
@@ -109,15 +133,21 @@ class Dispatcher:
             print("ERROR: Missing repository path, before SHA, or after SHA in payload.")
             return
 
-        print(f"INFO: Processing push for repo: {repo_path}, from commit {before_sha} to {after_sha}")
+        logger.info(f"Processing push dispatch for repo: {repo_path}, comparing between {before_sha} to head {after_sha}")
 
-        # 2. Get the diff from the git client
-        # changed_files = self.git_client.get_file_diff(repo_path, before_sha, after_sha)
-        print("INFO: (Dummy) Calling git_client.get_file_diff...")
-        changed_files = [{'filename': 'docs/index.md', 'status': 'modified', 'patch': '...'}]
-        print(f"INFO: (Dummy) Found {len(changed_files)} changed files.")
+        changed_files_dic = self.git_client.get_file_diff(repo_path, before_sha, after_sha)
+        changed_files = changed_files_dic.get('files', [])
 
-        # 3. Update the vector database with the changes
-        print("INFO: (Dummy) Preparing to update vector DB with file changes.")
-        # e.g., vector_db_client.update(changed_files)
-        print("INFO: (Dummy) Vector DB update process complete.")
+        logger.info(f"Found {len(changed_files)} changed files")
+
+        updated_files = []
+
+        for file in changed_files:
+            updated_content = self.git_client.get_file_content(repo_path, file['filename'], after_sha)
+            updated_files.append({
+                'filename': file['filename'],
+                'content': updated_content
+            })
+
+        # vector db update call
+        

@@ -22,8 +22,6 @@ except KeyError as e:
     publisher = None  # Prevent further operations
     topic_path = None
 
-# Secret keys for webhook validation. Fetch from environment variables.
-# NEVER hardcode secrets in your code.
 GITHUB_WEBHOOK_SECRET = os.environ.get('GITHUB_WEBHOOK_SECRET')
 GITLAB_WEBHOOK_TOKEN = os.environ.get('GITLAB_WEBHOOK_TOKEN')
 
@@ -149,7 +147,6 @@ def secure_webhook_processor(request) -> Tuple[str, int]:
             logging.error("Payload is not a valid JSON object.")
             return "Bad Request: Expected a JSON object payload", 400
 
-        # Enrich the payload with the event type from the header
         payload['event_source'] = source_system
         payload['event_type_header'] = event_type
         
