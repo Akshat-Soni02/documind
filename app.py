@@ -73,26 +73,107 @@ def inspect_github_event():
     print(payload)
     return '', 200
 
-@app.route('/github/apis', methods=['POST'])
-def check_github_apis():
+@app.route('/github/apis/get-file-content', methods=['POST'])
+def github_get_file():
     active_git_client = GitHubClient()
     file_data = active_git_client.get_file_content("Akshat-Soni02/events-test-repo","test.js", "feat/test-branch")
     safe_data = get_safe_content(file_data, "test.js")
     print("github apis hit")
     return safe_data, 200
 
-@app.route('/gitlab/apis', methods=['POST'])
-def check_gitlab_apis():
+@app.route('/gitlab/apis/get-file-content', methods=['POST'])
+def gitlab_get_file():
     active_git_client = GitLabClient()
     file_data = active_git_client.get_file_content("akshat.soni3/test-gitlab","README.md", "main")
     safe_data = get_safe_content(file_data, "README.md")
     print("gitlab apis hit")
     return safe_data, 200
 
+@app.route('/github/apis/get-diffs', methods=['POST'])
+def github_file_diff():
+    active_git_client = GitHubClient()
+    data = active_git_client.get_file_diff("Akshat-Soni02/events-test-repo","27083127d1077e30c829825c1ebbbe739c9fae73", "8bae8611477c739171322d263831fd67629dbcf6")
+    print("github apis hit")
+    return data, 200
+
+@app.route('/gitlab/apis/get-diffs', methods=['POST'])
+def gitlab_file_diff():
+    active_git_client = GitLabClient()
+    data = active_git_client.get_file_diff("akshat.soni3/test-gitlab","e4151eef9633286916f7ebc7ffd8a26e96330de2", "e4151eef9633286916f7ebc7ffd8a26e96330de2")
+    print("gitlab apis hit")
+    return data, 200
+
+@app.route('/github/apis/push-commit', methods=['POST'])
+def github_push_commit():
+    active_git_client = GitHubClient()
+    changes = [
+    {
+"action": "update",
+"file_path": "utils/math.js",
+"content": """\
+// Utility math functions
+
+export function add(a, b) {
+return a + b;
+}
+
+export function subtract(a, b) {
+return a - b;
+}
+
+export function multiply(a, b) {
+return a * b;
+}
+
+export function divide(a, b) {
+if (b === 0) throw new Error("Cannot divide by zero");
+return a / b;
+}
+"""
+    }
+]
+    sha = active_git_client.push_commit("Akshat-Soni02/events-test-repo","main", "commiting changes via api", changes=changes)
+    print("github apis hit")
+    return sha, 200
+
+
+@app.route('/gitlab/apis/push-commit', methods=['POST'])
+def gitlab_push_commit():
+    active_git_client = GitLabClient()
+    changes = [
+    {
+"action": "create",
+"file_path": "utils/math.js",
+"content": """\
+// Utility math functions
+
+export function add(a, b) {
+return a + b;
+}
+
+export function subtract(a, b) {
+return a - b;
+}
+
+export function multiply(a, b) {
+return a * b;
+}
+
+export function divide(a, b) {
+if (b === 0) throw new Error("Cannot divide by zero");
+return a / b;
+}
+"""
+    }
+]
+    sha = active_git_client.push_commit("akshat.soni3/test-gitlab","main", "commiting changes via api", changes=changes)
+    print("gitlab apis hit")
+    return sha, 200
+
 # required git operations in application
 # get file's content, - checked for github, gitlab
-# get a push's changed files - 
-# put a commit to remote 
+# get a push's changed files diffs - checked for github, gitlab
+# put a commit to remote  - checked for github, gitlab
 
 if __name__ == '__main__':
     app.run(host=app.config['HOST'], port=app.config['PORT'])
