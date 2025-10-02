@@ -356,15 +356,15 @@ class GitHubClient(GitClient):
     #         'private': data['private']
     #     }
 
-    def get_pr_base_sha(payload):
+    def get_pr_base_sha(self, payload):
         base_sha = payload.get("pull_request", {}).get("base", {}).get("sha")
         return base_sha
 
-    def get_pr_head_sha(payload):
+    def get_pr_head_sha(self, payload):
         head_sha = payload.get("pull_request", {}).get("head", {}).get("sha")
         return head_sha
 
-    def get_repo_path(payload):
+    def get_repo_path(self, payload):
         repo_path = payload.get("repository", {}).get("full_name")
         return repo_path
 
@@ -388,7 +388,7 @@ class GitHubClient(GitClient):
             return False
         
 
-    def get_push_changed_files(payload):
+    def get_push_changed_files(self, payload):
         removed_files = set()
         added_files = set()
         modified_files = set()
