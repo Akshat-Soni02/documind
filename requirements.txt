@@ -1,2 +1,4 @@
 flask
 dotenv
+pydantic
+google-adk
