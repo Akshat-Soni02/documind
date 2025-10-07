@@ -4,9 +4,29 @@ from dotenv import load_dotenv
 load_dotenv()
 
 class Config:
+    # Git configurations
     github_url = os.getenv("GITHUB_URL", "https://api.github.com")
     gitlab_url = os.getenv("GITLAB_URL", "https://gitlab.com")
     github_pat = os.getenv("GITHUB_PAT", "default_secret")
     gitlab_pat = os.getenv("GITLAB_PAT", "default_secret")
+    
+    # Server configurations
     HOST = os.getenv("HOST", '0.0.0.0')
-    PORT = int(os.getenv("PORT", "8080"))
+    PORT = int(os.getenv("PORT", "5000"))
+    
+    # Weaviate configurations
+    WEAVIATE_URL = os.getenv("WEAVIATE_URL", "http://localhost:8080")
+    
+    # Gemini configurations
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+    
+    # Repository configurations
+    REPOS_BASE_DIR = os.getenv("REPOS_BASE_DIR", "repos")
+    
+    # Chunking configurations
+    CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "2000"))
+    CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "200"))
+    
+    # Search configurations
+    DEFAULT_TOP_K = int(os.getenv("DEFAULT_TOP_K", "5"))
+    SIMILARITY_THRESHOLD = float(os.getenv("SIMILARITY_THRESHOLD", "0.7"))  # 70% similarity threshold
