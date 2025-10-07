@@ -10,3 +10,4 @@ class Config:
     gitlab_pat = os.getenv("GITLAB_PAT", "default_secret")
     HOST = os.getenv("HOST", '0.0.0.0')
     PORT = int(os.getenv("PORT", "8080"))
+    db_url = os.getenv("DB_CONNECTION_URI", "postgresql://myuser:mypass@localhost:5432/documind_agent_db?sslmode=disable")

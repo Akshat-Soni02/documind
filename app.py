@@ -9,6 +9,11 @@ from packages.git_clients.gitlab_client import GitLabClient
 from packages.git_clients.factory import get_safe_content
 from services.event_handler.main import event_handler
 
+# New workflow
+# 2 things to cover - agentic interaction, auto improvements
+# common - sync of vector db, consolidation, github interactions
+# diff - agentic routes expose, agentic persistent state management 
+
 
 app = Flask(__name__)
 app.config.from_object(Config)
