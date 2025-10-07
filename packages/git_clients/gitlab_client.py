@@ -25,13 +25,8 @@ class GitLabClient(GitClient):
             token: GitLab personal access token (defaults to GITLAB_TOKEN env var)
             gitlab_url: GitLab instance URL (defaults to gitlab.com or GITLAB_URL env var)
         """
-        self.token = token or Config.gitlab_pat
+        self.token = token
         self.gitlab_url = gitlab_url or Config.gitlab_url
-
-        if not self.token:
-            raise GitLabClientError(
-                "missing GitLab token. Please set GITLAB_PAT environment variable."
-            )
 
         # Remove trailing slash from URL
         self.gitlab_url = self.gitlab_url.rstrip('/')
@@ -41,6 +36,12 @@ class GitLabClient(GitClient):
             "PRIVATE-TOKEN": self.token,
             "Content-Type": "application/json"
         }
+
+    def set_token(self, token: Optional[str]) -> None:
+        """Set GitLab token."""
+        self.token = token
+        self.headers["PRIVATE-TOKEN"] = self.token
+
 
     def _make_request(self, method: str, url: str, **kwargs) -> requests.Response:
         """Make HTTP request with consistent error handling."""
@@ -56,26 +57,91 @@ class GitLabClient(GitClient):
         In GitLab, we can use URL-encoded path as project ID.
         """
         return quote(repo_path, safe='')
-
-    def get_file_content(self, repo_path: str, file_path: str, ref: str) -> str:
-        """Fetch file content from GitLab."""
+    
+    def get_file_or_dir_content(self, repo_path: str, path: str, ref: str) -> str | list:
+        """Fetch file or directory content from GitLab."""
         project_id = self._get_project_id(repo_path)
-        file_path_encoded = quote(file_path, safe='')
+        
+        # First, try to get content as a directory using the 'tree' endpoint.
+        tree_url = f"{self.api_base_url}/projects/{project_id}/repository/tree"
+        tree_params = {'path': path, 'ref': ref}
+        
+        tree_response = self._make_request("GET", tree_url, params=tree_params)
 
-        url = f"{self.api_base_url}/projects/{project_id}/repository/files/{file_path_encoded}"
-        params = {'ref': ref}
+        if tree_response.status_code == 200 and tree_response.json():
+            # It's a directory with content
+            dir_content = []
+            for item in tree_response.json():
+                item['type'] = 'dir' if item['type'] == 'tree' else 'file'
+                dir_content.append({
+                    'name': item['name'],
+                    'type': item['type'],
+                    'path': item['path']
+                })
+            return dir_content
 
-        response = self._make_request("GET", url, params=params)
+        # If the tree endpoint fails or returns an empty list, it might be a file.
+        # Now, try the 'files' endpoint.
+        file_path_encoded = quote(path, safe='')
+        file_url = f"{self.api_base_url}/projects/{project_id}/repository/files/{file_path_encoded}"
+        file_params = {'ref': ref}
 
-        if response.status_code == 404:
+        file_response = self._make_request("GET", file_url, params=file_params)
+
+        if file_response.status_code == 404:
+            # If both endpoints fail, the path is not found.
             raise GitLabClientError(
-                f"File '{file_path}' not found in '{repo_path}' at ref '{ref}'"
+                f"Path '{path}' not found in '{repo_path}' at ref '{ref}'"
             )
 
-        response.raise_for_status()
-        data = response.json()
+        file_response.raise_for_status()
+        data = file_response.json()
         content = base64.b64decode(data['content']).decode('utf-8')
         return content
+
+    def get_tree(self, repo_path: str, ref: str) -> List[str]:
+        """
+        Fetch the complete repository file structure from GitLab, handling pagination.
+
+        This function recursively fetches the tree to build a complete list of file paths.
+
+        Args:
+            repo_path: The full path to the repository (e.g., 'group/project').
+            ref: The branch, tag, or commit SHA to get the tree for.
+
+        Returns:
+            A list of all file and directory paths in the repository.
+        """
+        project_id = self._get_project_id(repo_path)
+        url = f"{self.api_base_url}/projects/{project_id}/repository/tree"
+        
+        all_paths = []
+        page = 1
+        
+        while True:
+            params = {
+                'ref': ref,
+                'recursive': True,
+                'per_page': 100,  # Max items per page
+                'page': page
+            }
+            
+            response = self._make_request("GET", url, params=params)
+            response.raise_for_status()
+            
+            items = response.json()
+            if not items:
+                break
+                
+            all_paths.extend([item['path'] for item in items])
+                
+            next_page_header = response.headers.get('X-Next-Page')
+            if next_page_header:
+                page = int(next_page_header)
+            else:
+                break
+
+        return all_paths
 
     def get_file_diff(self, repo_path: str, base_ref: str, head_ref: str) -> Dict[str, Any]:
         """Get diff between two refs."""

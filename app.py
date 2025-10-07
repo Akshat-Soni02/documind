@@ -8,15 +8,27 @@ from packages.git_clients.github_client import GitHubClient
 from packages.git_clients.gitlab_client import GitLabClient
 from packages.git_clients.factory import get_safe_content
 from services.event_handler.main import event_handler
+from packages.git_clients.factory import get_git_client
+from packages.git_clients.token_manager import set_git_client_token
+
+from packages.db.routes.repo_routes import repo_bp
+from packages.db.db import db
+from packages.db.repository_service import get_repository_details
 
 # New workflow
 # 2 things to cover - agentic interaction, auto improvements
 # common - sync of vector db, consolidation, github interactions
 # diff - agentic routes expose, agentic persistent state management 
 
-
 app = Flask(__name__)
 app.config.from_object(Config)
+
+db.init_app(app)
+
+with app.app_context():
+    db.create_all()
+
+app.register_blueprint(repo_bp)
 
 # health check endpoint
 @app.route('/health', methods=['GET'])
@@ -61,6 +73,96 @@ def workflow_call():
         return 'Internal Server Error', 500
 
 
+# --- Tools exposing Endpoints ---
+
+# @app.route('/tools/git/push-commit', methods=['POST'])
+# def push_commit_tool():
+#     payload = request.get_json()
+
+#     provider = payload.get("provider", None)
+#     repo_path = payload.get("repo_path", None)
+#     branch = payload.get("branch", None)
+#     commit_message = payload.get("commit_message", "added by DocuMind")
+#     changes = payload.get("changes", [])
+
+#     if repo_path == None:
+#         return 'Invalid request. Missing repo_path', 400
+#     if branch == None:
+#         return 'Invalid request. Missing branch', 400
+#     if len(changes) == 0:
+#         return 'Invalid request. Missing changes', 400
+
+#     active_git_client = get_git_client(provider=provider)
+#     sha = active_git_client.push_commit(repo_path, branch, commit_message, changes)
+#     return sha, 200
+
+@app.route('/tools/git/get-content', methods=['POST'])
+def get_file_or_dir_content_tool():
+    payload = request.get_json()
+
+    repo_id = payload.get("repo_id", None)
+
+    if repo_id == None:
+        return 'Invalid request. Missing repo_id', 400
+    
+    active_git_client = get_git_client(provider=provider)
+    set_git_client_token(active_git_client, repo_id)
+
+    repo_details = get_repository_details(repo_id)
+    if not repo_details:
+        return f"Repository with repo_id {repo_id} not found", 404
+    
+
+    provider = repo_details["provider"]
+    repo_path = repo_details["repo_path"]
+    path = payload.get("path", None) # comes from agent
+    ref = payload.get("ref", None) # comes from agent , first we need to give it to agent
+
+    if repo_path == None:
+        return 'Invalid request. Missing repo_path', 400
+    if path == None:
+        return 'Invalid request. Missing file_path', 400
+    if ref == None:
+        return 'Invalid request. Missing ref', 400
+    
+    file_data = active_git_client.get_file_content(repo_path, path, ref)
+
+    if isinstance(file_data, str):
+        safe_data = get_safe_content(file_data, path)
+        return safe_data, 200
+
+    return file_data, 200
+
+@app.route('/tools/git/get-tree', methods=['POST'])
+def get_tree_tool():
+    payload = request.get_json()
+    repo_id = payload.get("repo_id", None)
+
+    if repo_id == None:
+        return 'Invalid request. Missing repo_id', 400
+    
+    active_git_client = get_git_client(provider=provider)
+    set_git_client_token(active_git_client, repo_id)
+
+    repo_details = get_repository_details(repo_id)
+    if not repo_details:
+        return f"Repository with repo_id {repo_id} not found", 404
+    
+
+    provider = repo_details["provider"]
+    repo_path = repo_details["repo_path"]
+
+    ref = payload.get("ref", None) # agent gives, first we give agent
+
+    if repo_path == None:
+        return 'Invalid request. Missing repo_path', 400
+    if ref == None:
+        return 'Invalid request. Missing ref', 400
+    
+    tree = active_git_client.get_tree(repo_path, ref)
+    return tree, 200
+
+
 # testing endpoints
 
 @app.route('/gitlab/push', methods=['POST']) 
@@ -80,18 +182,32 @@ def inspect_github_event():
 @app.route('/github/apis/get-file-content', methods=['POST'])
 def github_get_file():
     active_git_client = GitHubClient()
-    file_data = active_git_client.get_file_content("Akshat-Soni02/events-test-repo","test.js", "feat/test-branch")
-    safe_data = get_safe_content(file_data, "test.js")
+    file_data = active_git_client.get_file_or_dir_content("Akshat-Soni02/events-test-repo","utils", "main")
+    # safe_data = get_safe_content(file_data, "test.js")
     print("github apis hit")
-    return safe_data, 200
+    return file_data, 200
 
 @app.route('/gitlab/apis/get-file-content', methods=['POST'])
 def gitlab_get_file():
     active_git_client = GitLabClient()
-    file_data = active_git_client.get_file_content("akshat.soni3/test-gitlab","README.md", "main")
-    safe_data = get_safe_content(file_data, "README.md")
+    file_data = active_git_client.get_file_or_dir_content("akshat.soni3/test-gitlab","utils", "main")
+    # safe_data = get_safe_content(file_data, "README.md")
     print("gitlab apis hit")
-    return safe_data, 200
+    return file_data, 200
+
+@app.route('/github/apis/get-tree', methods=['POST'])
+def github_get_tree():
+    active_git_client = GitHubClient()
+    tree = active_git_client.get_tree("Akshat-Soni02/events-test-repo","main")
+    print("github apis hit")
+    return tree, 200
+
+@app.route('/gitlab/apis/get-tree', methods=['POST'])
+def gitlab_get_tree():
+    active_git_client = GitLabClient()
+    tree = active_git_client.get_tree("akshat.soni3/test-gitlab","main")
+    print("gitlab apis hit")
+    return tree, 200
 
 @app.route('/github/apis/get-diffs', methods=['POST'])
 def github_file_diff():

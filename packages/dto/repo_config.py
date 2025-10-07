@@ -1,4 +1,4 @@
-from packages.enums import agents as workflow_agents, features as repo_features
+from packages.enums import AgentsEnum as workflow_agents, FeaturesEnum as repo_features
 
 # the repo config object will include documind.yml as well as repo info as well
 # like provider, repo_id etc

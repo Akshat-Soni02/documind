@@ -10,4 +10,5 @@ class Config:
     gitlab_pat = os.getenv("GITLAB_PAT", "default_secret")
     HOST = os.getenv("HOST", '0.0.0.0')
     PORT = int(os.getenv("PORT", "8080"))
-    db_url = os.getenv("DB_CONNECTION_URI", "postgresql://myuser:mypass@localhost:5432/documind_agent_db?sslmode=disable")
+    SQLALCHEMY_DATABASE_URI = os.getenv("DB_CONNECTION_URI", "postgresql://myuser:mypass@localhost:5432/documind_db")
+    SQLALCHEMY_TRACK_MODIFICATIONS = os.getenv("SQLALCHEMY_TRACK_MODIFICATIONS", "False") == "True"
