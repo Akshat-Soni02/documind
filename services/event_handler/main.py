@@ -1,5 +1,6 @@
 from packages.dto.repo_config import RepoConfig
-from packages.git_clients.factory import get_git_client
+from packages.git_clients.factory import get_git_client, get_repo_id
+from packages.git_clients.token_manager import set_git_client_token
 from packages.enums import GitClientEnum, GitEventTypeEnum
 
 from services.agent_core.dispatcher import Dispatcher
@@ -70,6 +71,10 @@ def event_handler(event):
 
     repo_config_instance = RepoConfig(event, source)
     git_client_instance = get_git_client(source)
+    repo_id = get_repo_id(event, source)
+
+    set_git_client_token(git_client=git_client_instance, repo_id=repo_id)
+
     dispatcher_instance = Dispatcher(git_client_instance, repo_config_instance)
 
     if event_type == 'push' or event_type == 'Push Hook':

@@ -10,17 +10,41 @@ class GitClient(ABC):
     """
 
     @abstractmethod
-    def get_file_content(self, repo_path: str, file_path: str, ref: str) -> str:
+    def set_token(self, token: Optional[str]) -> None:
         """
-        Fetches the content of a single file at a specific commit or branch.
+        sets token of the client
+        """
+        pass
+
+    @abstractmethod
+    def get_file_or_dir_content(self, repo_path: str, path: str, ref: str) -> str:
+        """
+        Fetches the content of a single file/directory at a specific commit or branch.
 
         Args:
             repo_path: Repository identifier (e.g., 'owner/repo')
-            file_path: Path to file within repository
+            path: Path to file/directory within repository
             ref: Branch name, tag, or commit SHA
 
         Returns:
-            File content as string
+            Either list[str] or File content as string
+        """
+        pass
+
+    @abstractmethod
+    def get_tree(self, repo_path: str, ref: str) -> List[str]:
+        """
+        Fetch the complete repository file structure, handling pagination for large repositories.
+
+        This function recursively fetches the tree to build a complete list of file paths.
+        It makes multiple API calls to avoid truncation issues with the standard recursive tree API call.
+
+        Args:
+            repo_path: The full path to the repository (e.g., 'owner/repo').
+            ref: The branch, tag, or commit SHA to get the tree for.
+
+        Returns:
+            A list of all file and directory paths in the repository.
         """
         pass
 

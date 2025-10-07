@@ -8,6 +8,10 @@ DocuMind is a modular and scalable system designed to automate documentation wor
 
 ## Getting Started
 
+## Agentic Framework Api Doc
+
+- visit /docs to see agentic api docs
+
 ### Prerequisites
 
 - Python 3.8+

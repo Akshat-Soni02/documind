@@ -26,11 +26,7 @@ class GitHubClient(GitClient):
         Args:
             token: GitHub personal access token
         """
-        self.token = token or Config.github_pat
-        if not self.token:
-            raise GitHubClientError(
-                "Missing GitHub token. Please set GITHUB_TOKEN environment variable."
-            )
+        self.token = token
         
         self.api_base_url = Config.github_url
         self.headers = {
@@ -38,6 +34,11 @@ class GitHubClient(GitClient):
             "Accept": "application/vnd.github.v3+json",
             "X-GitHub-Api-Version": "2022-11-28"
         }
+
+    def set_token(self, token: Optional[str]) -> None:
+        """Set GitHub token."""
+        self.token = token
+        self.headers["Authorization"] = f"Bearer {self.token}"
     
     def _make_request(self, method: str, url: str, **kwargs) -> requests.Response:
         """Make HTTP request with consistent error handling."""
@@ -56,25 +57,78 @@ class GitHubClient(GitClient):
             )
         return parts[0], parts[1]
     
-    def get_file_content(self, repo_path: str, file_path: str, ref: str) -> str:
-        """Fetch file content from GitHub."""
+    def get_file_or_dir_content(self, repo_path: str, path: str, ref: str) -> str | list:
+        """Fetch file/dir content from GitHub."""
         owner, repo = self._parse_repo_path(repo_path)
-        url = f"{self.api_base_url}/repos/{owner}/{repo}/contents/{file_path}"
+        url = f"{self.api_base_url}/repos/{owner}/{repo}/contents/{path}"
         params = {'ref': ref}
         
         response = self._make_request("GET", url, params=params)
         if response.status_code == 404:
             raise GitHubClientError(
-                f"file '{file_path}' not found in '{repo_path}' at ref '{ref}'"
+                f"file '{path}' not found in '{repo_path}' at ref '{ref}'"
             )
         response.raise_for_status()
         
         file_data = response.json()
         if isinstance(file_data, list):
-            raise GitHubClientError(f"'{file_path}' is a directory, not a file")
+            dir_content = []
+
+            for item in file_data:
+                dir_content.append({
+                    'name': item['name'],
+                    'type': item['type'],
+                    'path': item['path']
+                })
+            return dir_content
         
         content = base64.b64decode(file_data['content']).decode('utf-8')
         return content
+    
+    def get_tree(self, repo_path: str, ref: str) -> List[str]:
+        """
+        Fetch the complete repository file structure, handling pagination for large repositories.
+
+        This function recursively fetches the tree to build a complete list of file paths.
+        It makes multiple API calls to avoid truncation issues with the standard recursive tree API call.
+
+        Args:
+            repo_path: The full path to the repository (e.g., 'owner/repo').
+            ref: The branch, tag, or commit SHA to get the tree for.
+
+        Returns:
+            A list of all file and directory paths in the repository.
+        """
+        owner, repo = self._parse_repo_path(repo_path)
+        
+        # First, get the root tree SHA for the given ref (branch, tag, or commit).
+        commit_url = f"{self.api_base_url}/repos/{owner}/{repo}/commits/{ref}"
+        commit_response = self._make_request("GET", commit_url)
+        commit_response.raise_for_status()
+        root_tree_sha = commit_response.json()['commit']['tree']['sha']
+
+        all_paths = []
+        trees_to_process = [(root_tree_sha, "")]  # A queue of (tree_sha, parent_path)
+
+        while trees_to_process:
+            sha, parent_path = trees_to_process.pop(0)
+            
+            tree_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/trees/{sha}"
+            tree_response = self._make_request("GET", tree_url) # Non-recursive call
+            tree_response.raise_for_status()
+            
+            tree_contents = tree_response.json().get('tree', [])
+
+            for item in tree_contents:
+                # Construct the full path for the item
+                current_path = os.path.join(parent_path, item['path'])
+                all_paths.append(current_path)
+
+                # If the item is a directory (tree), add it to the queue to be processed.
+                if item['type'] == 'tree':
+                    trees_to_process.append((item['sha'], current_path))
+        
+        return all_paths
     
     def get_file_diff(self, repo_path: str, base_ref: str, head_ref: str) -> Dict[str, Any]:
         """Get diff between two refs."""
