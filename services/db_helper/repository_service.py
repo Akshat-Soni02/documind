@@ -13,6 +13,4 @@ def get_repository_details(repo_id):
     return {
         "provider": repo.provider,
         "repo_path": repo.repo_path
-        # "access_token": repo.access_token,
-        # "refresh_token": repo.refresh_token
     }

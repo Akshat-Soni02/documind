@@ -1,4 +1,7 @@
+import requests
+from config import Config
 from packages.db.models.repository import Repository
+from packages.db.models.user import User
 from packages.db.db import db
 import datetime
 
@@ -14,23 +17,25 @@ def set_git_client_token(git_client, repo_id: int):
 
     if not repo:
         raise ValueError(f"Repository not found for repo_id '{repo_id}'")
+    
+    user = User.query.filter_by(user_id=repo.user_id)
 
-    if is_token_expired(repo):
-        repo.access_token = refresh_access_token(repo.provider, repo.refresh_token)
+    if is_token_expired(user):
+        user.access_token = refresh_access_token(repo.provider, user.refresh_token)
         db.session.commit()
 
     # Set the token in the Git client
-    git_client.set_token(repo.access_token)
+    git_client.set_token(user.access_token)
 
-def is_token_expired(repo: Repository) -> bool:
+def is_token_expired(user: User) -> bool:
     """
     Check if the access token is expired.
-    :param repo: The repository object containing token details.
+    :param user: The user object containing token details.
     :return: True if the token is expired, False otherwise.
     """
     # Assuming tokens expire after 1 hour
     token_lifetime = datetime.timedelta(hours=1)
-    return (datetime.datetime.utcnow() - repo.updated_at) > token_lifetime
+    return (datetime.datetime.utcnow() - user.updated_at) > token_lifetime
 
 def refresh_access_token(provider: str, refresh_token: str) -> str:
     """
@@ -40,12 +45,40 @@ def refresh_access_token(provider: str, refresh_token: str) -> str:
     :return: The new access token.
     """
     if provider == "github":
-        # Example GitHub token refresh logic
-        # Replace this with actual GitHub API calls
-        return "new_github_access_token"
+        # GitHub token refresh logic
+        url = "https://github.com/login/oauth/access_token"
+        payload = {
+            "client_id": Config.GITHUB_CLIENT_ID,
+            "client_secret": Config.GITHUB_CLIENT_SECRET,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token"
+        }
+        headers = {"Accept": "application/json"}
+
+        response = requests.post(url, json=payload, headers=headers)
+        if response.status_code == 200:
+            data = response.json()
+            return data.get("access_token")
+        else:
+            raise ValueError(f"Failed to refresh GitHub access token: {response.text}")
+
     elif provider == "gitlab":
-        # Example GitLab token refresh logic
-        # Replace this with actual GitLab API calls
-        return "new_gitlab_access_token"
+        # GitLab token refresh logic
+        url = "https://gitlab.com/oauth/token"
+        payload = {
+            "client_id": Config.GITLAB_CLIENT_ID,
+            "client_secret": Config.GITLAB_CLIENT_SECRET,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token"
+        }
+        headers = {"Accept": "application/json"}
+
+        response = requests.post(url, data=payload, headers=headers)
+        if response.status_code == 200:
+            data = response.json()
+            return data.get("access_token")
+        else:
+            raise ValueError(f"Failed to refresh GitLab access token: {response.text}")
+
     else:
         raise ValueError(f"Unsupported provider: {provider}")

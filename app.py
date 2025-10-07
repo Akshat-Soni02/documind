@@ -13,7 +13,7 @@ from packages.git_clients.token_manager import set_git_client_token
 
 from packages.db.routes.repo_routes import repo_bp
 from packages.db.db import db
-from packages.db.repository_service import get_repository_details
+from services.db_helper.repository_service import get_repository_details
 
 # New workflow
 # 2 things to cover - agentic interaction, auto improvements
@@ -161,6 +161,14 @@ def get_tree_tool():
     
     tree = active_git_client.get_tree(repo_path, ref)
     return tree, 200
+
+
+
+
+
+
+
+
 
 
 # testing endpoints
