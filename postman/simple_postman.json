@@ -1,0 +1,76 @@
+{
+  "info": {
+    "name": "DocuMind Simple API",
+    "description": "Minimal Postman collection for DocuMind vector API testing"
+  },
+  "item": [
+    {
+      "name": "1. Health Check",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:5000/health"
+      }
+    },
+    {
+      "name": "2. Code Tree",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"github_url\": \"https://github.com/octocat/Hello-World\"\n}"
+        },
+        "url": "http://localhost:5000/code-tree"
+      }
+    },
+    {
+      "name": "3. Ingest Repo",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"github_url\": \"https://github.com/octocat/Hello-World\",\n  \"chunking_strategy\": \"ast\"\n}"
+        },
+        "url": "http://localhost:5000/ingest"
+      }
+    },
+    {
+      "name": "4. Search Code",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"query\": \"hello world\",\n  \"repo_id\": \"{{repo_id}}\",\n  \"top_k\": 3\n}"
+        },
+        "url": "http://localhost:5000/query"
+      }
+    },
+    {
+      "name": "5. Update File",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"repo_id\": \"{{repo_id}}\",\n  \"file_path\": \"hello.py\",\n  \"content\": \"def hello_world():\\n    print('Hello, World!')\",\n  \"chunking_strategy\": \"ast\"\n}"
+        },
+        "url": "http://localhost:5000/update"
+      }
+    },
+    {
+      "name": "6. Get Stats",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:5000/stats/{{repo_id}}"
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "repo_id",
+      "value": "abc123def456"
+    }
+  ]
+}

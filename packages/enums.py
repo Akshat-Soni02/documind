@@ -20,3 +20,7 @@ class FeaturesEnum(Enum):
     CODE_ARCH = "code_architecture"
     TEST_GEN = "test_gen"
     API_DOC = "api_doc"
+
+# Create aliases for backward compatibility
+agents = AgentsEnum
+features = FeaturesEnum

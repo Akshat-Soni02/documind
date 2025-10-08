@@ -4,6 +4,9 @@ from packages.enums import AgentsEnum
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from packages.consolidation import  group_diffs_by_file, process_llm_diffs
 
+from packages.vector.vector_db import check_repo_exists, ingest_repository, update_vectors
+from services.db_helper.repository_service import get_repository_details
+
 logger = logging.getLogger('DocuMind_Server')
 
 # using git client we do ->
@@ -32,7 +35,7 @@ class Dispatcher:
         self.git_client = git_client
         self.repo_config = repo_config
 
-    def label_dispatcher(self, payload):
+    def label_dispatcher(self, payload, vector_repo_id: str):
         """
         Method to handle operations triggered by a label event.
         Executes all agents in parallel and consolidates their outputs.
@@ -40,6 +43,13 @@ class Dispatcher:
         if not payload:
             logger.warning("Payload missing for dispatcher")
             return
+        
+        if not check_repo_exists(vector_repo_id):
+            # clone in local
+            # ingest local code
+            git_url = self.git_client.get_git_url(payload)
+            self.git_client.clone_repo(git_url, vector_repo_id)
+            ingest_repository(vector_repo_id)
 
         base_sha = self.git_client.get_pr_base_sha(payload)
         head_sha = self.git_client.get_pr_head_sha(payload)
@@ -111,13 +121,13 @@ class Dispatcher:
 
     # this on hold for now
 
-    def baseline_commit_dispatcher(self, payload):
+    def baseline_commit_dispatcher(self, payload, vector_repo_id: str):
         """
         Method to handle operations triggered by a baseline commit event.
         """
         pass
 
-    def push_dispatcher(self, payload):
+    def push_dispatcher(self, payload, vector_repo_id: str):
         """
         Method to handle operations triggered by a push event.
         """
@@ -145,13 +155,27 @@ class Dispatcher:
         updated_files = []
 
         for file in changed_files:
-            updated_content = self.git_client.get_file_content(repo_path, file['filename'], after_sha)
+            updated_content = self.git_client.get_file_or_dir_content(repo_path, file['filename'], after_sha)
             updated_files.append({
                 'filename': file['filename'],
-                'content': updated_content
+                'content': updated_content,
+
             })
 
         # vector db update call
+        if not check_repo_exists(vector_repo_id):
+            # clone in local
+            # ingest local code
+            git_url = self.git_client.get_git_url(payload)
+            self.git_client.clone_repo(git_url, vector_repo_id)
+            ingest_repository(vector_repo_id)
+        else:
+            # update the db by sending diff
+            # file_name, file_path, content
+            update_vectors(vector_repo_id, updated_files)
+
+
+
 
     def consolidate_outputs(self, agent_outputs,repo_path,monitor_branch):
         """
@@ -255,5 +279,4 @@ class Dispatcher:
                 logger.info(f"\nFailed to commit {len(changes)} files to repository.") 
         else:
             logger.info("\nNo file changes detected — nothing to commit.")
-
         

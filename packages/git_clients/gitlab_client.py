@@ -6,6 +6,12 @@ from urllib.parse import quote
 from .git_client import GitClient
 from config import Config
 
+import logging
+import re
+import subprocess
+
+logger = logging.getLogger('DocuMind_Server')
+
 class GitLabClientError(Exception):
     """Custom exception for GitLab client errors."""
     pass
@@ -57,6 +63,49 @@ class GitLabClient(GitClient):
         In GitLab, we can use URL-encoded path as project ID.
         """
         return quote(repo_path, safe='')
+    
+    def _parse_repo_path(self, repo_path: str) -> tuple:
+        """Parse repo_path into owner and repo name."""
+        parts = repo_path.split('/')
+        if len(parts) != 2:
+            raise GitLabClient(
+                f"Invalid repo_path format: '{repo_path}'. Expected 'owner/repo'"
+            )
+        return parts[0], parts[1]
+    
+    def get_git_url(self, payload):
+        """Get git url from payload"""
+        return payload.get("project", {}).get("git_http_url")
+    
+    def get_repo_path(self, payload):
+        """Get repo path from payload"""
+        return payload.get("project", {}).get("path_with_namespace")
+
+    
+    def clone_repo(self, git_url: str, vector_repo_id: str):
+        """Clone repository and return repo_id and whether it was already cloned."""
+
+        repo_clone_path = os.path.join(Config.BASE_DIR, vector_repo_id)
+
+        if not os.path.exists(repo_clone_path):
+            os.makedirs(repo_clone_path, exist_ok=True)
+            logger.info(f"Cloning fresh repo into {repo_clone_path}...")
+
+            # Validate GitLab URL format
+            pattern = r"^https://gitlab\.com/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+(?:\.git)?/?$"
+            if not re.match(pattern, git_url):
+                raise ValueError(f"Invalid GitLab URL format: {git_url}")
+
+            clone_url = git_url
+            if self.token:
+                clone_url = git_url.replace("https://", f"https://oauth2:{self.token}@")
+
+            subprocess.run(["git", "clone", clone_url, repo_clone_path], check=True)
+            logger.info("Repository cloned successfully.")
+            return vector_repo_id, False  # False = not already cloned
+        else:
+            logger.info(f"Repo already cloned at {repo_clone_path}")
+            return vector_repo_id, True   # True = already cloned
     
     def get_file_or_dir_content(self, repo_path: str, path: str, ref: str) -> str | list:
         """Fetch file or directory content from GitLab."""

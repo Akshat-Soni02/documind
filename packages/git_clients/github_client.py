@@ -7,6 +7,13 @@ from typing import List, Dict, Any
 from packages.enums import GitEventTypeEnum
 from config import Config
 
+import re
+import subprocess
+
+import logging
+
+logger = logging.getLogger('DocuMind_Server')
+
 
 class GitHubClientError(Exception):
     """Custom exception for GitHub client errors."""
@@ -56,6 +63,38 @@ class GitHubClient(GitClient):
                 f"Invalid repo_path format: '{repo_path}'. Expected 'owner/repo'"
             )
         return parts[0], parts[1]
+    
+    def get_git_url(self, payload):
+        """Get git url from payload"""
+        return payload.get("repository", {}).get("clone_url")
+    
+    def get_repo_path(self, payload):
+        """Get repo path from payload"""
+        return payload.get("repository", {}).get("full_name")
+    
+    def clone_repo(self, git_url: str, vector_repo_id: str):
+        """Clone repository and return repo_id and whether it was already cloned."""
+
+        repo_clone_path = os.path.join(Config.BASE_DIR, vector_repo_id)
+
+        if not os.path.exists(repo_clone_path):
+            os.makedirs(repo_clone_path, exist_ok=True)
+            logger.info(f"Cloning fresh repo into {repo_clone_path}...")
+
+            # Validate GitHub URL format
+            if not re.match(r"https://github\.com/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+(\.git)?/?$", git_url):
+                raise ValueError(f"Invalid GitHub URL format: {git_url}")
+
+            clone_url = git_url
+            if self.token:
+                clone_url = git_url.replace("https://", f"https://oauth2:{self.token}@")
+
+            subprocess.run(["git", "clone", clone_url, repo_clone_path], check=True)
+            logger.info("Repository cloned successfully.")
+            return vector_repo_id, False  # False = not already cloned
+        else:
+            logger.info(f"Repo already cloned at {repo_clone_path}")
+            return vector_repo_id, True   # True = already cloned
     
     def get_file_or_dir_content(self, repo_path: str, path: str, ref: str) -> str | list:
         """Fetch file/dir content from GitHub."""
