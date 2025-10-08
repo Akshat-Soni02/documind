@@ -21,6 +21,8 @@ from packages.vector.codebase_loader import CodebaseLoader
 from packages.git_clients.factory import get_git_client
 from packages.git_clients.token_manager import set_git_client_token
 
+from packages.vector.vector_db import query_codebase
+
 from packages.db.routes.repo_routes import repo_bp
 from packages.db.db import db
 from services.db_helper.repository_service import get_repository_details
@@ -43,66 +45,6 @@ IGNORE_DIRS = [
     ".vscode", ".idea", "target", "bin", "obj", ".gradle", ".mvn"
 ]
 
-def _get_repo_id(github_url: str, length: int = 20) -> str:
-    """Generate deterministic repo ID from GitHub URL using SHA256."""
-    sha = hashlib.sha256(github_url.encode("utf-8")).hexdigest()
-    return sha[:length]
-
-def clone_repo(github_url: str, token: Optional[str] = None) -> tuple[str, bool]:
-    """Clone repository and return repo_id and whether it was already cloned."""
-    repo_id = _get_repo_id(github_url)
-    repo_path = os.path.join(BASE_DIR, repo_id)
-
-    if not os.path.exists(repo_path):
-        os.makedirs(repo_path, exist_ok=True)
-        logger.info(f"Cloning fresh repo into {repo_path}...")
-
-        # Validate GitHub URL format
-        if not re.match(r"https://github\.com/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+(\.git)?/?$", github_url):
-            raise ValueError(f"Invalid GitHub URL format: {github_url}")
-
-        # repo_api_url = github_url.replace("https://github.com/", "https://api.github.com/repos/")
-        # headers = {'Authorization': f'token {token}'} if token else {}
-        # response = requests.get(repo_api_url, headers=headers)
-        # response.raise_for_status()
-
-        clone_url = github_url
-        if token:
-            clone_url = github_url.replace("https://", f"https://oauth2:{token}@")
-
-        subprocess.run(["git", "clone", clone_url, repo_path], check=True)
-        logger.info("Repository cloned successfully.")
-        return repo_id, False  # False = not already cloned
-    else:
-        logger.info(f"Repo already cloned at {repo_path}")
-        return repo_id, True   # True = already cloned
-
-def build_code_tree(root_path: str, ignore_dirs: list = None) -> Dict[str, Any]:
-    """Build hierarchical tree structure of the repository."""
-    if ignore_dirs is None:
-        ignore_dirs = IGNORE_DIRS
-    
-    root = Path(root_path).resolve()
-    
-    def scan_dir(path: Path):
-        structure = {}
-        try:
-            for item in path.iterdir():
-                if item.name in ignore_dirs:
-                    continue
-                if item.is_dir():
-                    structure[item.name] = scan_dir(item)
-                else:
-                    structure[item.name] = None
-        except PermissionError:
-            logger.warning(f"Permission denied accessing {path}")
-        return structure
-
-    return {root.name: scan_dir(root)}
-
-# ============================================================================
-# EXISTING ENDPOINTS (Preserved from original app.py)
-# ============================================================================
 db.init_app(app)
 
 with app.app_context():
@@ -176,40 +118,47 @@ def workflow_call():
 
 @app.route('/tools/git/get-content', methods=['POST'])
 def get_file_or_dir_content_tool():
-    payload = request.get_json()
+    try:
+        payload = request.get_json()
 
-    repo_id = payload.get("repo_id", None)
+        repo_id = payload.get("repo_id", None)
 
-    if repo_id == None:
-        return 'Invalid request. Missing repo_id', 400
+        if repo_id == None:
+            return 'Invalid request. Missing repo_id', 400
+        
+        repo_details = get_repository_details(repo_id)
+        if not repo_details:
+            return f"Repository with repo_id {repo_id} not found", 404
+        
+
+        provider = repo_details["provider"]
+        
+        active_git_client = get_git_client(provider=provider)
+        set_git_client_token(active_git_client, repo_id)
+
+        
+        repo_path = repo_details["repo_path"]
+        path = payload.get("path", None) # comes from agent
+        ref = payload.get("ref", None) # comes from agent , first we need to give it to agent
+
+        if repo_path == None:
+            return 'Invalid request. Missing repo_path', 400
+        if path == None:
+            return 'Invalid request. Missing file_path', 400
+        if ref == None:
+            return 'Invalid request. Missing ref', 400
+        
+        file_data = active_git_client.get_file_content(repo_path, path, ref)
+
+        if isinstance(file_data, str):
+            safe_data = get_safe_content(file_data, path)
+            return safe_data, 200
+
+        return file_data, 200
     
-    active_git_client = get_git_client(provider=provider)
-    set_git_client_token(active_git_client, repo_id)
+    except Exception as e:
+        return str(e), 500
 
-    repo_details = get_repository_details(repo_id)
-    if not repo_details:
-        return f"Repository with repo_id {repo_id} not found", 404
-    
-
-    provider = repo_details["provider"]
-    repo_path = repo_details["repo_path"]
-    path = payload.get("path", None) # comes from agent
-    ref = payload.get("ref", None) # comes from agent , first we need to give it to agent
-
-    if repo_path == None:
-        return 'Invalid request. Missing repo_path', 400
-    if path == None:
-        return 'Invalid request. Missing file_path', 400
-    if ref == None:
-        return 'Invalid request. Missing ref', 400
-    
-    file_data = active_git_client.get_file_content(repo_path, path, ref)
-
-    if isinstance(file_data, str):
-        safe_data = get_safe_content(file_data, path)
-        return safe_data, 200
-
-    return file_data, 200
 
 @app.route('/tools/git/get-tree', methods=['POST'])
 def get_tree_tool():
@@ -239,6 +188,27 @@ def get_tree_tool():
     
     tree = active_git_client.get_tree(repo_path, ref)
     return tree, 200
+
+
+@app.route('/tools/vector/query', methods=['POST'])
+def query_codebase_tool():
+    """Search for similar code chunks using vector similarity."""
+    try:
+        data = request.get_json()
+        if not data or 'query' not in data or 'repo_id' not in data:
+            return jsonify({"error": "query and repo_id are required"}), 400
+        
+        query = data['query']
+        vector_repo_id = data['repo_id']
+        top_k = data.get('top_k', Config.DEFAULT_TOP_K)
+        similarity_threshold = data.get('similarity_threshold', Config.SIMILARITY_THRESHOLD)
+
+        response = query_codebase(vector_repo_id, query, top_k, similarity_threshold)
+        return jsonify(response), 200
+        
+    except Exception as e:
+        logger.exception("Query error")
+        return jsonify({"error": str(e)}), 500
 
 
 
@@ -379,202 +349,13 @@ return a / b;
 # get a push's changed files diffs - checked for github, gitlab
 # put a commit to remote  - checked for github, gitlab
 
-# ============================================================================
-# NEW VECTOR-BASED ENDPOINTS
-# ============================================================================
-
-# Code tree endpoint
-@app.route('/code-tree', methods=['POST'])
-def get_code_tree():
-    """Return folder-wise hierarchical tree of the repository."""
-    try:
-        data = request.get_json()
-        if not data or 'github_url' not in data:
-            return jsonify({"error": "github_url is required"}), 400
-        
-        github_url = data['github_url']
-        token = data.get('token')
-        
-        logger.info(f"Building code tree for: {github_url}")
-        
-        # Clone repository
-        repo_id, _ = clone_repo(github_url, token)
-        repo_path = os.path.join(BASE_DIR, repo_id)
-        
-        # Build tree structure
-        tree = build_code_tree(repo_path, IGNORE_DIRS)
-        
-        return jsonify({
-            "success": True,
-            "repo_id": repo_id,
-            "tree": tree,
-            "message": "Code tree generated successfully"
-        }), 200
-        
-    except Exception as e:
-        logger.exception("Code tree generation error")
-        return jsonify({"error": str(e)}), 500
-
-# Ingest endpoint
-@app.route('/ingest', methods=['POST'])
-def ingest_repository():
-    """Clone, parse, embed, and store repository in Weaviate."""
-    try:
-        data = request.get_json()
-        if not data or 'github_url' not in data:
-            return jsonify({"error": "github_url is required"}), 400
-        
-        github_url = data['github_url']
-        token = data.get('token')
-        chunking_strategy = data.get('chunking_strategy', 'ast')  # ast, semantic, or simple
-        
-        logger.info(f"Starting ingestion for: {github_url}")
-        
-        # Step 1: Clone repository
-        repo_id, already_cloned = clone_repo(github_url, token)
-        repo_path = os.path.join(BASE_DIR, repo_id)
-        
-        # if already_cloned:
-        #     logger.info(f"Repository already cloned: {repo_id}")
-        #     return jsonify({
-        #         "success": True,
-        #         "repo_id": repo_id,
-        #         "status": "already_cloned",
-        #         "message": "Repository already exists"
-        #     }), 200
-        
-        # Step 2: Load and process codebase
-        logger.info(f"Processing codebase for {repo_id}")
-        codebase_loader = CodebaseLoader(chunking_strategy=chunking_strategy)
-        documents = codebase_loader.load_codebase(repo_path)
-        
-        if not documents:
-            logger.warning("No code files found in repository")
-            return jsonify({"error": "No code files found"}), 400
-        
-        logger.info(f"Found {len(documents)} document chunks ready for processing")
-        
-        # Step 3: Store in Weaviate
-        logger.info("Starting vector storage process...")
-        vector_store = WeaviateVectorStore(repo_id)
-        result = vector_store.add_documents(documents)
-        
-        if not result.get("success"):
-            logger.error(f"Vector storage failed: {result.get('error')}")
-            return jsonify({"error": f"Failed to store: {result.get('error')}"}), 500
-        
-        logger.info("Repository ingestion complete!")
-        return jsonify({
-            "success": True,
-            "repo_id": repo_id,
-            "status": "ingested",
-            "files_processed": result["count"],
-            "class_name": result["class_name"],
-            "message": f"Successfully ingested {result['count']} document chunks"
-        }), 200
-        
-    except Exception as e:
-        logger.exception("Ingestion error")
-        return jsonify({"error": str(e)}), 500
-
-# Query endpoint
-@app.route('/query', methods=['POST'])
-def query_codebase():
-    """Search for similar code chunks using vector similarity."""
-    try:
-        data = request.get_json()
-        if not data or 'query' not in data or 'repo_id' not in data:
-            return jsonify({"error": "query and repo_id are required"}), 400
-        
-        query = data['query']
-        repo_id = data['repo_id']
-        top_k = data.get('top_k', Config.DEFAULT_TOP_K)
-        similarity_threshold = data.get('similarity_threshold', Config.SIMILARITY_THRESHOLD)
-        
-        logger.info(f"Querying: {query} (repo: {repo_id}, threshold: {similarity_threshold*100:.1f}%)")
-        
-        # Search in Weaviate
-        vector_store = WeaviateVectorStore(repo_id)
-        results = vector_store.search(query, top_k, similarity_threshold)
-        
-        if not results:
-            return jsonify({
-                "success": True,
-                "results": [],
-                "message": "No similar code found"
-            }), 200
-        
-        return jsonify({
-            "success": True,
-            "results": results,
-            "query": query,
-            "repo_id": repo_id,
-            "total_results": len(results),
-            "similarity_threshold": f"{similarity_threshold*100:.1f}%",
-            "message": f"Found {len(results)} similar code chunks above {similarity_threshold*100:.1f}% similarity"
-        }), 200
-        
-    except Exception as e:
-        logger.exception("Query error")
-        return jsonify({"error": str(e)}), 500
-
-# Update endpoint
-@app.route('/update', methods=['POST'])
-def update_file():
-    """Update vectors for a specific file by deleting old vectors and adding new ones."""
-    try:
-        data = request.get_json()
-        if not data or 'repo_id' not in data or 'file_path' not in data or 'content' not in data:
-            return jsonify({"error": "repo_id, file_path, and content are required"}), 400
-        
-        repo_id = data['repo_id']
-        file_path = data['file_path']
-        content = data['content']
-        chunking_strategy = data.get('chunking_strategy', 'ast')
-        
-        logger.info(f"Updating file: {file_path} in repo: {repo_id}")
-        
-        # Initialize vector store
-        vector_store = WeaviateVectorStore(repo_id)
-        
-        # Step 1: Delete existing vectors for this file
-        delete_success = vector_store.delete_by_file_path(file_path)
-        if not delete_success:
-            logger.warning(f"Failed to delete existing vectors for {file_path}")
-        
-        # Step 2: Process new content
-        codebase_loader = CodebaseLoader(chunking_strategy=chunking_strategy)
-        documents = codebase_loader.load_single_file(file_path, content)
-        
-        if not documents:
-            return jsonify({"error": "No content to process"}), 400
-        
-        # Step 3: Add new vectors
-        result = vector_store.add_documents(documents)
-        
-        if not result.get("success"):
-            logger.error(f"Failed to add new vectors: {result.get('error')}")
-            return jsonify({"error": f"Failed to add vectors: {result.get('error')}"}), 500
-        
-        logger.info(f"Successfully updated file: {file_path}")
-        return jsonify({
-            "success": True,
-            "repo_id": repo_id,
-            "file_path": file_path,
-            "vectors_added": result["count"],
-            "message": f"Successfully updated {file_path} with {result['count']} vectors"
-        }), 200
-        
-    except Exception as e:
-        logger.exception("Update error")
-        return jsonify({"error": str(e)}), 500
 
 # Stats endpoint
-@app.route('/stats/<repo_id>', methods=['GET'])
-def get_repo_stats(repo_id: str):
+@app.route('/vector/stats/<vector_repo_id>', methods=['GET'])
+def get_repo_stats(vector_repo_id: str):
     """Get statistics about a repository's vector store."""
     try:
-        vector_store = WeaviateVectorStore(repo_id)
+        vector_store = WeaviateVectorStore(vector_repo_id)
         stats = vector_store.get_stats()
         
         return jsonify({
@@ -586,6 +367,7 @@ def get_repo_stats(repo_id: str):
     except Exception as e:
         logger.exception("Stats error")
         return jsonify({"error": str(e)}), 500
+
 
 if __name__ == '__main__':
     # Create repos directory if it doesn't exist

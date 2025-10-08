@@ -44,6 +44,9 @@ class RepoConfig:
                 })
         return agents
 
+    def get_monitoring_branch(self):
+        return self.monitor_branch
+
     def config_builder(self):
         """
         Method to build a dictionary representation of the repo_config object.

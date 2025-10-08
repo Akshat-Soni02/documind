@@ -17,6 +17,30 @@ class GitClient(ABC):
         pass
 
     @abstractmethod
+    def get_git_url(self, payload) -> str:
+        """
+        gets git url from payload
+        """
+        pass
+
+    @abstractmethod
+    def get_repo_path(self, payload) -> str:
+        """
+        gets repo path from payload
+        """
+        pass
+
+    @abstractmethod
+    def _parse_repo_path(self, repo_path: str) -> tuple:
+        """Parse repo_path into owner and repo name."""
+        pass
+
+    @abstractmethod
+    def clone_repo(self, git_url: str, vector_repo_id: str) -> tuple[str, bool]:
+        """Clone repository and return repo_id and whether it was already cloned."""
+        pass
+
+    @abstractmethod
     def get_file_or_dir_content(self, repo_path: str, path: str, ref: str) -> str:
         """
         Fetches the content of a single file/directory at a specific commit or branch.
