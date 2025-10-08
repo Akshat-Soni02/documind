@@ -2,7 +2,7 @@ import logging
 from pathlib import Path
 from packages.enums import AgentsEnum
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from packages.consolidation import apply_patch, group_diffs_by_file, detect_conflicts, process_llm_diffs
+from packages.consolidation import  group_diffs_by_file, process_llm_diffs
 
 logger = logging.getLogger('DocuMind_Server')
 
@@ -213,10 +213,7 @@ class Dispatcher:
                     f.write(content)
 
 
-            # 1. Conflict check
-            if detect_conflicts(file_diffs):
-                print(f"⚠️ Conflict detected in {file_path_str}. Skipping...")
-                continue
+            
 
             # 2. Process each diff using process_llm_diffs
             for diff in file_diffs:
