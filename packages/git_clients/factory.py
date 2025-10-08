@@ -57,4 +57,14 @@ def get_safe_content(content: str, file_path: Optional[str] = None) -> str:
 
     return safe_content
 
+
+def get_repo_id(event, source):
+    if source == GitClientEnum.GITHUB:
+        return event.get("repository").get("id")
+    elif source == GitClientEnum.GITLAB:
+        return event.get("project").get("id")
+    else:
+        return None
+
+
     

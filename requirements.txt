@@ -18,3 +18,5 @@ tree-sitter-php
 tree-sitter-swift
 langchain-core
 sentence-transformers
+psycopg2-binary
+flask-sqlalchemy

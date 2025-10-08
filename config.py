@@ -30,3 +30,11 @@ class Config:
     # Search configurations
     DEFAULT_TOP_K = int(os.getenv("DEFAULT_TOP_K", "5"))
     SIMILARITY_THRESHOLD = float(os.getenv("SIMILARITY_THRESHOLD", "0.7"))  # 70% similarity threshold
+    GITHUB_CLIENT_ID = os.getenv("GITHUB_CLIENT_ID", "xxx")
+    GITHUB_CLIENT_SECRET = os.getenv("GITHUB_CLIENT_SECRET", "xxx")
+    GITLAB_CLIENT_ID = os.getenv("GITLAB_CLIENT_ID", "xxx")
+    GITLAB_CLIENT_SECRET = os.getenv("GITLAB_CLIENT_SECRET", "xxx")
+    HOST = os.getenv("HOST", '0.0.0.0')
+    PORT = int(os.getenv("PORT", "8080"))
+    SQLALCHEMY_DATABASE_URI = os.getenv("DB_CONNECTION_URI", "postgresql://myuser:mypass@localhost:5432/documind_db")
+    SQLALCHEMY_TRACK_MODIFICATIONS = os.getenv("SQLALCHEMY_TRACK_MODIFICATIONS", "False") == "True"
