@@ -1,0 +1,306 @@
+# DocuMind Vector System Setup Guide
+# ===================================
+
+## Prerequisites
+- Docker and Docker Compose installed
+- Python 3.11+ installed
+- Git installed
+- Postman (for API testing)
+
+## Step 1: Start Weaviate Database
+```bash
+# Navigate to the vector directory
+cd packages/vector/weiver
+
+# Start Weaviate using Docker Compose
+docker compose up -d
+
+# Verify Weaviate is running
+curl http://localhost:8080/v1/meta
+```
+
+## Step 2: Set Up Python Environment
+```bash
+# Navigate back to project root
+cd ../../..
+
+# Create virtual environment
+python3 -m venv venv
+
+# Activate virtual environment
+# On macOS/Linux:
+source venv/bin/activate
+# On Windows:
+# venv\Scripts\activate
+
+# Upgrade pip
+pip install --upgrade pip
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+## Step 3: Configure Environment Variables
+```bash
+# Create .env file (copy from env.sample if available)
+cat > .env << EOF
+# Weaviate Configuration (Optional)
+WEAVIATE_URL=http://localhost:8080
+
+# Gemini Configuration (get your API key from Google AI Studio) (Only Required)
+GEMINI_API_KEY=your_gemini_api_key_here
+
+# Repository Configuration
+REPOS_BASE_DIR=repos
+
+# Chunking Configuration
+CHUNK_SIZE=2000
+CHUNK_OVERLAP=200
+
+# Search Configuration
+DEFAULT_TOP_K=5
+SIMILARITY_THRESHOLD=0.7
+
+# Server Configuration
+HOST=0.0.0.0
+PORT=5000
+EOF
+```
+
+## Step 4: Start the DocuMind API Server
+```bash
+# Make sure virtual environment is activated
+source venv/bin/activate
+
+# Start the Flask application
+python app.py
+```
+
+The server will start on http://localhost:5000
+
+## Step 5: Test the API
+==============================================================
+1. Ingest the repo
+2. Test all other commands with that repo_id
+==============================================================
+### Option A: Using Postman Collection
+1. Open Postman
+2. Import the collection: `postman_collection.json`
+3. Set the base URL variable to: `http://localhost:5000`
+4. Run the following requests in order:
+
+#### 5.1 Health Check
+- Method: GET
+- URL: http://localhost:5000/health
+- Expected: 200 OK
+
+#### 5.2 Ingest Repository
+- Method: POST
+- URL: http://localhost:5000/ingest
+- Body (JSON):
+```json
+{
+  "github_url": "https://github.com/octocat/Hello-World",
+  "chunking_strategy": "ast"
+}
+```
+- Expected: 200 with repo_id
+
+#### 5.3 Search Code
+- Method: POST
+- URL: http://localhost:5000/query
+- Body (JSON):
+```json
+{
+  "query": "hello world",
+  "repo_id": "REPLACE_WITH_ACTUAL_REPO_ID",
+  "top_k": 5,
+  "similarity_threshold": 0.7
+}
+```
+- Expected: 200 with search results
+
+#### 5.4 Get Repository Stats
+- Method: GET
+- URL: http://localhost:5000/stats/REPLACE_WITH_ACTUAL_REPO_ID
+- Expected: 200 with statistics
+
+#### 5.5 Generate Code Tree
+- Method: POST
+- URL: http://localhost:5000/code-tree
+- Body (JSON):
+```json
+{
+  "github_url": "https://github.com/octocat/Hello-World"
+}
+```
+- Expected: 200 with file tree structure
+
+### Option B: Using Simple Postman Collection
+1. Import: `simple_postman.json`
+2. Set base URL: `http://localhost:5000`
+3. Run all requests in the collection
+
+### Option C: Using cURL Commands
+```bash
+# Health check
+curl http://localhost:5000/health
+
+# Ingest repository
+curl -X POST http://localhost:5000/ingest \
+  -H "Content-Type: application/json" \
+  -d '{
+    "github_url": "https://github.com/octocat/Hello-World",
+    "chunking_strategy": "ast"
+  }'
+
+# Search code (replace REPO_ID with actual ID from ingest response)
+curl -X POST http://localhost:5000/query \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "hello world",
+    "repo_id": "REPLACE_WITH_ACTUAL_REPO_ID",
+    "top_k": 5,
+    "similarity_threshold": 0.7
+  }'
+
+# Get stats
+curl http://localhost:5000/stats/REPLACE_WITH_ACTUAL_REPO_ID
+
+# Code tree
+curl -X POST http://localhost:5000/code-tree \
+  -H "Content-Type: application/json" \
+  -d '{
+    "github_url": "https://github.com/octocat/Hello-World"
+  }'
+```
+
+## Step 6: Test Similarity Thresholds
+```bash
+# Test different similarity thresholds
+python -c "
+import requests
+import json
+
+# Test with different thresholds
+thresholds = [0.5, 0.7, 0.9]
+query = 'authentication'
+repo_id = 'YOUR_REPO_ID'  # Replace with actual repo ID
+
+for threshold in thresholds:
+    data = {
+        'query': query,
+        'repo_id': repo_id,
+        'similarity_threshold': threshold
+    }
+    response = requests.post('http://localhost:5000/query', json=data)
+    result = response.json()
+    print(f'Threshold {threshold*100}%: {result[\"total_results\"]} results')
+"
+```
+
+## Step 7: Monitor Logs
+The application provides detailed logging:
+- File processing progress
+- AST parsing results
+- Chunk generation statistics
+- Similarity filtering decisions
+- Ignore statistics
+
+## Troubleshooting
+
+### Common Issues:
+
+1. **Weaviate not starting:**
+   ```bash
+   # Check if port 8080 is available
+   lsof -i :8080
+   # Kill process if needed
+   kill -9 PID
+   ```
+
+2. **Python import errors:**
+   ```bash
+   # Make sure virtual environment is activated
+   source venv/bin/activate
+   # Reinstall requirements
+   pip install -r requirements.txt
+   ```
+
+3. **Port 5000 already in use:**
+   ```bash
+   # Check what's using port 5000
+   lsof -i :5000
+   # Kill process or change PORT in .env
+   ```
+
+4. **No results from search:**
+   - Check if repository was ingested successfully
+   - Try lower similarity threshold (0.5)
+   - Check logs for errors
+
+### Verification Commands:
+```bash
+# Check Weaviate status
+curl http://localhost:8080/v1/meta
+
+# Check Flask app status
+curl http://localhost:5000/health
+
+# Check Python environment
+source venv/bin/activate
+python -c "import weaviate, google.generativeai; print('Dependencies OK')"
+```
+
+## API Endpoints Summary
+
+| Endpoint | Method | Purpose | Required Fields |
+|----------|--------|---------|-----------------|
+| `/health` | GET | Health check | None |
+| `/ingest` | POST | Ingest repository | `github_url` |
+| `/query` | POST | Search code | `query`, `repo_id` |
+| `/update` | POST | Update file | `repo_id`, `file_path`, `content` |
+| `/code-tree` | POST | Get file structure | `github_url` |
+| `/stats/{repo_id}` | GET | Get statistics | `repo_id` in URL |
+
+## Configuration Options
+
+### Environment Variables:
+- `WEAVIATE_URL`: Weaviate server URL (default: http://localhost:8080)
+- `GEMINI_API_KEY`: Google Gemini API key (required)
+- `SIMILARITY_THRESHOLD`: Search similarity threshold (default: 0.7)
+- `CHUNK_SIZE`: Text chunk size (default: 2000)
+- `CHUNK_OVERLAP`: Chunk overlap (default: 200)
+- `DEFAULT_TOP_K`: Default search results (default: 5)
+
+### Chunking Strategies:
+- `ast`: AST-based chunking (recommended)
+- `semantic`: Semantic chunking
+- `fixed`: Fixed-size chunking
+
+## Success Indicators
+
+✅ **Setup Complete When:**
+- Weaviate responds at http://localhost:8080
+- Flask app starts without errors on http://localhost:5000
+- Health check returns 200 OK
+- Repository ingestion completes successfully
+- Search returns relevant results with similarity percentages
+- All Postman tests pass
+
+## Next Steps
+
+1. **Production Deployment:**
+   - Use production Weaviate instance
+   - Set up proper authentication
+   - Configure monitoring and logging
+
+2. **Customization:**
+   - Adjust similarity thresholds per use case
+   - Add more file types to ignore patterns
+   - Implement custom chunking strategies
+
+3. **Integration:**
+   - Integrate with CI/CD pipelines
+   - Add webhook support for automatic updates
+   - Implement user authentication and authorization

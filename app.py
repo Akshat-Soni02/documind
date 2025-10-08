@@ -1,15 +1,27 @@
 import base64
 import json
-from flask import Flask, request
+import os
+import re
+import hashlib
+import subprocess
 import logging
+from pathlib import Path
+from flask import Flask, request, jsonify
+from typing import Optional, Dict, Any
+import requests
+
 from config import Config
 from packages.logger import logger_setup
 from packages.git_clients.github_client import GitHubClient
 from packages.git_clients.gitlab_client import GitLabClient
 from packages.git_clients.factory import get_safe_content
 from services.event_handler.main import event_handler
+from packages.vector.weaviate_store import WeaviateVectorStore
+from packages.vector.codebase_loader import CodebaseLoader
 from packages.git_clients.factory import get_git_client
 from packages.git_clients.token_manager import set_git_client_token
+
+from packages.vector.vector_db import query_codebase
 
 from packages.db.routes.repo_routes import repo_bp
 from packages.db.db import db
@@ -22,6 +34,16 @@ from services.db_helper.repository_service import get_repository_details
 
 app = Flask(__name__)
 app.config.from_object(Config)
+
+logger = logger_setup('DocuMind_Server', log_level=logging.DEBUG, log_file='logs/local.log')
+
+# Repository management
+BASE_DIR = Config.REPOS_BASE_DIR
+IGNORE_DIRS = [
+    ".git", "node_modules", "__pycache__", "venv", "env", "build", "dist",
+    ".next", ".nuxt", "coverage", "migrations", "static", "media", "uploads",
+    ".vscode", ".idea", "target", "bin", "obj", ".gradle", ".mvn"
+]
 
 db.init_app(app)
 
@@ -47,8 +69,6 @@ def workflow_call():
     Returns a 200 OK status to acknowledge the message, or a non-200
     status if the message processing fails and should be retried.
     """
-
-    logger = logger_setup('DocuMind_Server', log_level=logging.DEBUG, log_file='logs/local.log')
 
     envelope = request.get_json()
     if not envelope or 'message' not in envelope:
@@ -98,40 +118,47 @@ def workflow_call():
 
 @app.route('/tools/git/get-content', methods=['POST'])
 def get_file_or_dir_content_tool():
-    payload = request.get_json()
+    try:
+        payload = request.get_json()
 
-    repo_id = payload.get("repo_id", None)
+        repo_id = payload.get("repo_id", None)
 
-    if repo_id == None:
-        return 'Invalid request. Missing repo_id', 400
+        if repo_id == None:
+            return 'Invalid request. Missing repo_id', 400
+        
+        repo_details = get_repository_details(repo_id)
+        if not repo_details:
+            return f"Repository with repo_id {repo_id} not found", 404
+        
+
+        provider = repo_details["provider"]
+        
+        active_git_client = get_git_client(provider=provider)
+        set_git_client_token(active_git_client, repo_id)
+
+        
+        repo_path = repo_details["repo_path"]
+        path = payload.get("path", None) # comes from agent
+        ref = payload.get("ref", None) # comes from agent , first we need to give it to agent
+
+        if repo_path == None:
+            return 'Invalid request. Missing repo_path', 400
+        if path == None:
+            return 'Invalid request. Missing file_path', 400
+        if ref == None:
+            return 'Invalid request. Missing ref', 400
+        
+        file_data = active_git_client.get_file_content(repo_path, path, ref)
+
+        if isinstance(file_data, str):
+            safe_data = get_safe_content(file_data, path)
+            return safe_data, 200
+
+        return file_data, 200
     
-    active_git_client = get_git_client(provider=provider)
-    set_git_client_token(active_git_client, repo_id)
+    except Exception as e:
+        return str(e), 500
 
-    repo_details = get_repository_details(repo_id)
-    if not repo_details:
-        return f"Repository with repo_id {repo_id} not found", 404
-    
-
-    provider = repo_details["provider"]
-    repo_path = repo_details["repo_path"]
-    path = payload.get("path", None) # comes from agent
-    ref = payload.get("ref", None) # comes from agent , first we need to give it to agent
-
-    if repo_path == None:
-        return 'Invalid request. Missing repo_path', 400
-    if path == None:
-        return 'Invalid request. Missing file_path', 400
-    if ref == None:
-        return 'Invalid request. Missing ref', 400
-    
-    file_data = active_git_client.get_file_content(repo_path, path, ref)
-
-    if isinstance(file_data, str):
-        safe_data = get_safe_content(file_data, path)
-        return safe_data, 200
-
-    return file_data, 200
 
 @app.route('/tools/git/get-tree', methods=['POST'])
 def get_tree_tool():
@@ -163,6 +190,27 @@ def get_tree_tool():
     return tree, 200
 
 
+@app.route('/tools/vector/query', methods=['POST'])
+def query_codebase_tool():
+    """Search for similar code chunks using vector similarity."""
+    try:
+        data = request.get_json()
+        if not data or 'query' not in data or 'repo_id' not in data:
+            return jsonify({"error": "query and repo_id are required"}), 400
+        
+        query = data['query']
+        vector_repo_id = data['repo_id']
+        top_k = data.get('top_k', Config.DEFAULT_TOP_K)
+        similarity_threshold = data.get('similarity_threshold', Config.SIMILARITY_THRESHOLD)
+
+        response = query_codebase(vector_repo_id, query, top_k, similarity_threshold)
+        return jsonify(response), 200
+        
+    except Exception as e:
+        logger.exception("Query error")
+        return jsonify({"error": str(e)}), 500
+
+
 
 
 
@@ -172,7 +220,6 @@ def get_tree_tool():
 
 
 # testing endpoints
-
 @app.route('/gitlab/push', methods=['POST']) 
 def inspect_gitlab_event():
     print("gitlab hit")
@@ -264,7 +311,6 @@ return a / b;
     print("github apis hit")
     return sha, 200
 
-
 @app.route('/gitlab/apis/push-commit', methods=['POST'])
 def gitlab_push_commit():
     active_git_client = GitLabClient()
@@ -303,5 +349,33 @@ return a / b;
 # get a push's changed files diffs - checked for github, gitlab
 # put a commit to remote  - checked for github, gitlab
 
+
+# Stats endpoint
+@app.route('/vector/stats/<vector_repo_id>', methods=['GET'])
+def get_repo_stats(vector_repo_id: str):
+    """Get statistics about a repository's vector store."""
+    try:
+        vector_store = WeaviateVectorStore(vector_repo_id)
+        stats = vector_store.get_stats()
+        
+        return jsonify({
+            "success": True,
+            "stats": stats,
+            "message": "Repository statistics retrieved successfully"
+        }), 200
+        
+    except Exception as e:
+        logger.exception("Stats error")
+        return jsonify({"error": str(e)}), 500
+
+
 if __name__ == '__main__':
-    app.run(host=app.config['HOST'], port=app.config['PORT'])
+    # Create repos directory if it doesn't exist
+    os.makedirs(BASE_DIR, exist_ok=True)
+    
+    logger.info("🚀 Starting DocuMind API Server...")
+    logger.info(f"📁 Repositories directory: {BASE_DIR}")
+    logger.info(f"🔮 Weaviate URL: {Config.WEAVIATE_URL}")
+    logger.info(f"🎯 Default chunking strategy: AST")
+    
+    app.run(host=Config.HOST, port=Config.PORT, debug=True)

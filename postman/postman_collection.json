@@ -1,0 +1,133 @@
+{
+  "info": {
+    "name": "DocuMind Vector API",
+    "description": "Complete API collection for DocuMind vector processing endpoints",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/health",
+          "host": ["{{base_url}}"],
+          "path": ["health"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Code Tree Generation",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"github_url\": \"https://github.com/octocat/Hello-World\",\n  \"token\": \"optional_github_token\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/code-tree",
+          "host": ["{{base_url}}"],
+          "path": ["code-tree"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Repository Ingestion",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"github_url\": \"https://github.com/octocat/Hello-World\",\n  \"token\": \"optional_github_token\",\n  \"chunking_strategy\": \"ast\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/ingest",
+          "host": ["{{base_url}}"],
+          "path": ["ingest"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Code Search",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"query\": \"authentication function\",\n  \"repo_id\": \"{{repo_id}}\",\n  \"top_k\": 5,\n  \"similarity_threshold\": 0.7\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/query",
+          "host": ["{{base_url}}"],
+          "path": ["query"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "File Update",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"repo_id\": \"{{repo_id}}\",\n  \"file_path\": \"src/auth.py\",\n  \"content\": \"def authenticate_user(username, password):\\n    # Updated authentication logic\\n    return user\",\n  \"chunking_strategy\": \"ast\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/update",
+          "host": ["{{base_url}}"],
+          "path": ["update"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Repository Statistics",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/stats/{{repo_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["stats", "{{repo_id}}"]
+        }
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:5000"
+    },
+    {
+      "key": "repo_id",
+      "value": "your_repo_id_here"
+    }
+  ]
+}
