@@ -5,22 +5,6 @@ from typing import List, Dict
 from unidiff import PatchSet
 from pathlib import Path
 
-gitlab_client = GitLabClient()
-
-repo_path = "mygroup/myproject"
-file_path = "src/app/main.py"
-ref = "main"
-
-local_file = gitlab_client.download_file(repo_path, file_path, ref)
-print(f"File saved at: {local_file}")
-
-
-def apply_patch(original: str, diff: str) -> str:
-    """
-    Apply a unified diff to the original file content.
-    """
-    patched = list(difflib.restore(diff.splitlines(), 1))
-    return "\n".join(patched)
 
 def group_diffs_by_file(diffs: List[str]) -> Dict[str, List[str]]:
     """
@@ -39,14 +23,6 @@ def group_diffs_by_file(diffs: List[str]) -> Dict[str, List[str]]:
                 break
     
     return grouped
-
-def detect_conflicts(diffs: List[str]) -> bool:
-    """
-    Naive conflict detection: 
-    if multiple diffs exist for the same file and they modify overlapping hunks.
-    """
-    # For simplicity, treat multiple diffs for one file as potential conflict
-    return len(diffs) > 1
 
 def sanitize_diff(diff_text: str) -> str:
     """Remove problematic lines from the diff."""
@@ -112,9 +88,6 @@ def apply_hunks_to_lines(lines, hunks):
 
     return new_lines, rejected_hunks
 
-# -------------------------
-# Main LLM Patch Processor
-# -------------------------
 
 def process_llm_diffs(diff_text: str):
     """
@@ -130,14 +103,6 @@ def process_llm_diffs(diff_text: str):
     for patched_file in patch:
         file_path = Path(patched_file.path)
         print(f"\nProcessing file: {file_path}")
-
-        # Fetch file if missing
-        if not file_path.exists():
-            # content = fetch_file_from_git(patched_file.path)
-            content = "print('Hello')\n"  # Dummy content for example
-            file_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(file_path, "w") as f:
-                f.write(content)
 
         # Read and normalize file
         with open(file_path, "r") as f:

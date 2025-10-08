@@ -1,7 +1,8 @@
 import logging
+from pathlib import Path
 from packages.enums import AgentsEnum
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from packages.consolidation import apply_patch, group_diffs_by_file, detect_conflicts
+from packages.consolidation import apply_patch, group_diffs_by_file, detect_conflicts, process_llm_diffs
 
 logger = logging.getLogger('DocuMind_Server')
 
@@ -102,7 +103,7 @@ class Dispatcher:
 
         # Consolidate outputs from all agents
         logger.info("Consolidating outputs from all agents")
-        consolidated_output = self.consolidate_outputs(agent_outputs)
+        consolidated_output = self.consolidate_outputs(agent_outputs,repo_path,self.repo_config.monitor_branch)
 
         # Perform any final actions with the consolidated output
         logger.info("Consolidation complete")
@@ -152,7 +153,7 @@ class Dispatcher:
 
         # vector db update call
 
-    def consolidate_outputs(self, agent_outputs):
+    def consolidate_outputs(self, agent_outputs,repo_path,monitor_branch):
         """
         Processes unified diff outputs from multiple agents and commits the applied changes.
 
@@ -198,37 +199,63 @@ class Dispatcher:
             # --- Apply each diff to corresponding files
         grouped = group_diffs_by_file(diffs)
 
-        # --- Iterate over each file and apply patches
-        for file_path, file_diffs in grouped.items():
-            print(f"\n📄 Processing diff for: {file_path}")
+        # --- Process all diffs using process_llm_diffs
+        applied_files = []
+        for file_path_str, file_diffs in grouped.items():
+            file_path = Path(file_path_str)
+            
+            # Create file if it doesn't exist locally
+            if not file_path.exists():
+                content = self.git_client.get_file_or_dir_content(repo_path, file_path,monitor_branch);
+                content = "print('Hello')\n"  # Dummy content for example
+                file_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(file_path, "w") as f:
+                    f.write(content)
+
 
             # 1. Conflict check
             if detect_conflicts(file_diffs):
-                print(f"⚠️ Conflict detected in {file_path}. Skipping...")
+                print(f"⚠️ Conflict detected in {file_path_str}. Skipping...")
                 continue
 
-            # 2. Fetch original file content
-            original_content = get_file_content(file_path)
+            # 2. Process each diff using process_llm_diffs
+            for diff in file_diffs:
+                try:
+                    success = process_llm_diffs(diff)
+                    if success:
+                        applied_files.append(file_path_str)  # Store as string for consistency
+                        print(f"✅ Successfully applied patch to {file_path_str}")
+                    else:
+                        print(f"❌ Failed to apply patch to {file_path_str}")
+                except Exception as e:
+                    print(f"❌ Error applying patch to {file_path_str}: {e}")
+                    continue
 
-            # 3. Apply patch
-            try:
-                # If multiple hunks exist for the same file, apply them in order
-                new_content = original_content
-                for diff in file_diffs:
-                    new_content = apply_patch(new_content, diff)
-            except Exception as e:
-                print(f"❌ Error applying patch to {file_path}: {e}")
-                continue
-
-            # 4. Save updated file locally
-            save_file(file_path, new_content)
-            modified_files.append(file_path)
-            print(f"✅ Successfully applied patch to {file_path}")
-
-        # --- Commit all modified files together
-        if modified_files:
-            git_commit(modified_files)
-            logger.info(f"\nCommitted {len(modified_files)} files to repository.")
+        # Commit only if at least one file changed
+        if applied_files:
+            # Convert applied_files to changes format required by push_commit
+            changes = []
+            for file_path_str in applied_files:
+                # Read the current content of the file after applying patches
+                try:
+                    file_path = Path(file_path_str)
+                    with open(file_path, 'r') as f:
+                        file_content = f.read()
+                    
+                    changes.append({
+                        'file_path': file_path_str,
+                        'content': file_content,
+                        'action': 'update'  # Since we're applying patches to existing files
+                    })
+                except Exception as e:
+                    logger.error(f"Error reading file {file_path_str} for commit: {e}")
+                    continue
+            
+            success = self.git_client.push_commit(repo_path, monitor_branch, "Applied LLM-generated patch", changes)
+            if success:
+                logger.info(f"\nCommitted {len(changes)} files to repository.")
+            else:
+                logger.info(f"\nFailed to commit {len(changes)} files to repository.") 
         else:
             logger.info("\nNo file changes detected — nothing to commit.")
 
