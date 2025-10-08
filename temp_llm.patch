@@ -1,0 +1,9 @@
+--- example.py
++++ example.py
+@@ -1,2 +1,3 @@
+ print("Hello")
+ print("World")
++print("!!!")
+@@ -6,0 +8,2 @@
++print("New Section")
++print("Done")
