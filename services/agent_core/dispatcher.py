@@ -1,6 +1,7 @@
 import logging
 from packages.enums import AgentsEnum
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from packages.consolidation import apply_patch, group_diffs_by_file, detect_conflicts
 
 logger = logging.getLogger('DocuMind_Server')
 
@@ -150,4 +151,85 @@ class Dispatcher:
             })
 
         # vector db update call
+
+    def consolidate_outputs(self, agent_outputs):
+        """
+        Processes unified diff outputs from multiple agents and commits the applied changes.
+
+        Args:
+            agent_outputs: Dictionary containing outputs from agents (TEST_GEN, API_DOC, README, etc.)
+            commit_message: Commit message to use when committing the changes.
+        """
+        modified_files = []
+
+        logger.info("\n Starting diff processing...\n")
+
+        # Iterate through each agent's output
+        for agent_name, output in agent_outputs.items():
+            logger.info(f" Processing output from agent: {agent_name}")
+
+            # Skip agents with no diff or failed status
+            if output.get("status") != "success":
+                logger.info(f"Skipping {agent_name}: status = {output.get('status')}")
+                continue
+
+            # Extract potential diff content depending on agent type
+            diffs = []
+
+            # --- Handle Swagger or OpenAPI diffs
+            if agent_name == "API_DOC":
+                swagger_update = output.get("swagger_updates", {})
+                if swagger_update.get("output_mode") == "diff" and swagger_update.get("content"):
+                    diffs.append(swagger_update["content"])
+
+            # --- Handle test generation diffs
+            elif agent_name == "TEST_GEN" and output.get("diff"):
+                diffs.append(output["diff"])
+
+            # --- Handle README or documentation diffs
+            elif agent_name == "README" and output.get("diff"):
+                diffs.append(output["diff"])
+
+            # --- Other agents might not produce diffs (e.g., CODE_ARCH)
+            else:
+                logger.info(f"No diff output detected for {agent_name}.")
+                continue
+
+            # --- Apply each diff to corresponding files
+        grouped = group_diffs_by_file(diffs)
+
+        # --- Iterate over each file and apply patches
+        for file_path, file_diffs in grouped.items():
+            print(f"\n📄 Processing diff for: {file_path}")
+
+            # 1. Conflict check
+            if detect_conflicts(file_diffs):
+                print(f"⚠️ Conflict detected in {file_path}. Skipping...")
+                continue
+
+            # 2. Fetch original file content
+            original_content = get_file_content(file_path)
+
+            # 3. Apply patch
+            try:
+                # If multiple hunks exist for the same file, apply them in order
+                new_content = original_content
+                for diff in file_diffs:
+                    new_content = apply_patch(new_content, diff)
+            except Exception as e:
+                print(f"❌ Error applying patch to {file_path}: {e}")
+                continue
+
+            # 4. Save updated file locally
+            save_file(file_path, new_content)
+            modified_files.append(file_path)
+            print(f"✅ Successfully applied patch to {file_path}")
+
+        # --- Commit all modified files together
+        if modified_files:
+            git_commit(modified_files)
+            logger.info(f"\nCommitted {len(modified_files)} files to repository.")
+        else:
+            logger.info("\nNo file changes detected — nothing to commit.")
+
         

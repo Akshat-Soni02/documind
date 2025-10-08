@@ -559,3 +559,30 @@ class GitLabClient(GitClient):
         
         # divide into added, removed and modified lists and return them
         return
+    
+    
+    def download_file(self, repo_path: str, file_path: str, ref: str, local_dir: str = ".") -> str:
+        """
+        Download a file from GitLab and save it to the local directory.
+
+        Args:
+            repo_path: GitLab repo path (namespace/project)
+            file_path: Path of the file in the repo
+            ref: Branch, tag, or commit SHA
+            local_dir: Directory to save the file (default: current directory)
+
+        Returns:
+            The local file path where content is saved
+        """
+        content = self.get_file_content(repo_path, file_path, ref)
+
+        # Ensure directory exists
+        os.makedirs(local_dir, exist_ok=True)
+
+        # Extract just the filename, not the full repo path
+        local_file_path = os.path.join(local_dir, os.path.basename(file_path))
+
+        with open(local_file_path, "w", encoding="utf-8") as f:
+            f.write(content)
+
+        return local_file_path
