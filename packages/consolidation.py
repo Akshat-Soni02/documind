@@ -1,5 +1,3 @@
-from gitlab_client import GitLabClient
-import difflib
 from collections import defaultdict
 from typing import List, Dict
 from unidiff import PatchSet

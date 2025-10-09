@@ -118,6 +118,10 @@ def workflow_call():
 
 @app.route('/tools/git/get-content', methods=['POST'])
 def get_file_or_dir_content_tool():
+    """
+    API endpoint for agents to retrieve the content of a file or directory from a Git repository.
+    It uses the appropriate Git client (GitHub or GitLab) to fetch the content.
+    """
     try:
         payload = request.get_json()
 
@@ -162,32 +166,45 @@ def get_file_or_dir_content_tool():
 
 @app.route('/tools/git/get-tree', methods=['POST'])
 def get_tree_tool():
-    payload = request.get_json()
-    repo_id = payload.get("repo_id", None)
+    """
+    API endpoint for agents to retrieve the file tree of a Git repository.
 
-    if repo_id == None:
-        return 'Invalid request. Missing repo_id', 400
-    
-    active_git_client = get_git_client(provider=provider)
-    set_git_client_token(active_git_client, repo_id)
+    This endpoint expects a JSON payload with 'repo_id' and 'ref'.
+    It uses the appropriate Git client to fetch the repository's file tree.
 
-    repo_details = get_repository_details(repo_id)
-    if not repo_details:
-        return f"Repository with repo_id {repo_id} not found", 404
-    
+    Request JSON:
+        repo_id (str): The ID of the repository.
+        ref (str): The Git reference (branch, tag, or commit SHA).
 
-    provider = repo_details["provider"]
-    repo_path = repo_details["repo_path"]
+    Returns:
+        tuple: A JSON response containing the file tree or an error message, and an HTTP status code.
+    """
+    try:
+        payload = request.get_json()
+        repo_id = payload.get("repo_id", None)
 
-    ref = payload.get("ref", None) # agent gives, first we give agent
+        if repo_id is None:
+            return 'Invalid request. Missing repo_id', 400
+        
+        repo_details = get_repository_details(repo_id)
+        if not repo_details:
+            return f"Repository with repo_id {repo_id} not found", 404
+        
+        provider = repo_details["provider"]
+        active_git_client = get_git_client(provider=provider)
+        set_git_client_token(active_git_client, repo_id)
 
-    if repo_path == None:
-        return 'Invalid request. Missing repo_path', 400
-    if ref == None:
-        return 'Invalid request. Missing ref', 400
-    
-    tree = active_git_client.get_tree(repo_path, ref)
-    return tree, 200
+        repo_path = repo_details["repo_path"]
+        ref = payload.get("ref", None)
+
+        if repo_path is None or ref is None:
+            return 'Invalid request. Missing repo_path or ref', 400
+        
+        tree = active_git_client.get_tree(repo_path, ref)
+        return jsonify(tree), 200
+    except Exception as e:
+        logger.error(f"Error getting repository tree: {e}", exc_info=True)
+        return str(e), 500
 
 
 @app.route('/tools/vector/query', methods=['POST'])
@@ -220,6 +237,26 @@ def query_codebase_tool():
 
 
 # testing endpoints
+@app.route('/pubsub/test', methods=['POST'])
+def pubsub_test():
+    envelope = request.get_json()
+    if not envelope or 'message' not in envelope:
+        logger.error("Received an invalid Pub/Sub message format.")
+        return 'Invalid Pub/Sub message format', 400
+        
+    try:
+        message_data = envelope['message']['data']
+        message_payload_str = base64.b64decode(message_data).decode('utf-8')
+        event = json.loads(message_payload_str)
+        print(event)
+        print("pubsub hit")
+        return 'OK', 200
+    except Exception as e:
+        logger.error(f"An unexpected error occurred while processing message: {e}")
+        # Pub/Sub will attempt to redeliver the message.
+        return 'Internal Server Error', 500
+
+
 @app.route('/gitlab/push', methods=['POST']) 
 def inspect_gitlab_event():
     print("gitlab hit")

@@ -61,58 +61,57 @@ def event_handler(event):
     """
     source = event.get('event_source')
     event_type = event.get('event_type_header')
-
     logger.info(f"Received event from '{source}' of type '{event_type}'")
+    try:
+        if source is None or event_type is None:
+            logger.warning("Source or event_type missing in the event payload.")
+            return "Source or event_type missing", 200
 
-    if(source == None or event_type == None):
-        logger.warning(f"Source or event_type missing")
-        return "Source or event_type missing", 200
+        if source not in [GitClientEnum.GITHUB, GitClientEnum.GITLAB]:
+            logger.warning(f"Unknown event source: {source}")
+            return "Unknown event source", 200
 
-    if(source != GitClientEnum.GITHUB and source != GitClientEnum.GITLAB):
-        logger.warning(f"Unknown event source: {source}")
-        return "Unknown event source", 200
+        repo_config_instance = RepoConfig(event, source)
+        git_client_instance = get_git_client(source)
+        repo_id = get_repo_id(event, source)
+        monitoring_branch = repo_config_instance.get_monitoring_branch()
 
-    repo_config_instance = RepoConfig(event, source)
-    git_client_instance = get_git_client(source)
-    repo_id = get_repo_id(event, source)
-    monitoring_branch = repo_config_instance.get_monitoring_branch()
+        vector_repo_id = f"{repo_id}_{monitoring_branch}"
 
-    vector_repo_id = repo_id + monitoring_branch
+        set_git_client_token(git_client=git_client_instance, repo_id=repo_id)
 
-    set_git_client_token(git_client=git_client_instance, repo_id=repo_id)
+        dispatcher_instance = Dispatcher(git_client_instance, repo_config_instance)
 
-    dispatcher_instance = Dispatcher(git_client_instance, repo_config_instance)
+        if event_type == 'push' or event_type == 'Push Hook':
+            if git_client_instance.validate_event(GitEventTypeEnum.PUSH, repo_config_instance, event):
+                # check if the repo data exists in repo db, if not add the details in the repo db
+                if not get_repository_details(repo_id):
+                    provider = source
+                    repo_path = git_client_instance.get_repo_path(event)
+                    username = git_client_instance._parse_repo_path(repo_path)[0] # Assuming username is the first part of repo_path
+                    add_repository_details(repo_id, provider, repo_path, username)
 
-    if event_type == 'push' or event_type == 'Push Hook':
-        if git_client_instance.validate_event(GitEventTypeEnum.PUSH, repo_config_instance, event):                
-            # check if the repo data exists in repo db, if not add the details in the repo db
-            if not get_repository_details(repo_id):
-                provider = source
-                repo_path = git_client_instance.get_repo_path(event)
-                username = git_client_instance._parse_repo_path(repo_path)
-                add_repository_details(repo_id, provider, repo_path, username)
+                logger.info(f"Valid push event from {source}, running workflow")
+                dispatcher_instance.push_dispatcher(event, vector_repo_id)
+            else:
+                logger.info(f"Invalid push event from {source}, skipping workflow")
+        elif event_type == 'pull_request' or event_type == 'Merge Request Hook':
+            if git_client_instance.validate_event(GitEventTypeEnum.PR_LABEL, repo_config_instance, event):
+                # check if the repo data exists in repo db, if not add the details in the repo db
+                if not get_repository_details(repo_id):
+                    provider = source
+                    repo_path = git_client_instance.get_repo_path(event)
+                    username = git_client_instance._parse_repo_path(repo_path)[0] # Assuming username is the first part of repo_path
+                    add_repository_details(repo_id, provider, repo_path, username)
 
-            logger.info(f"Valid push event from {source}, running workflow")
-            dispatcher_instance.push_dispatcher(event, vector_repo_id)
+                logger.info(f"Valid pull request label event from {source}, running workflow")
+                dispatcher_instance.label_dispatcher(event, repo_id, vector_repo_id)
+            else:
+                logger.info(f"Invalid pull request label event from {source}, skipping workflow")
         else:
-            logger.info(f"Invalid push event from {source}, skipping workflow")
-    elif event_type == 'pull_request' or event_type == 'Merge Request Hook':
-        if git_client_instance.validate_event(GitEventTypeEnum.PR_LABEL, repo_config_instance, event):
+            logger.warning(f"Received unhandled {source} event type: {event_type}")
 
-            # check if the repo data exists in repo db, if not add the details in the repo db
-            if not get_repository_details(repo_id):
-                provider = source
-                repo_path = git_client_instance.get_repo_path(event)
-                username = git_client_instance._parse_repo_path(repo_path)
-                add_repository_details(repo_id, provider, repo_path, username)
-
-
-            logger.info(f"Valid pull request label event from {source}, running workflow")
-            dispatcher_instance.label_dispatcher(event, vector_repo_id)
-        else:
-            logger.info(f"Invalid pull request label event from {source}, skipping workflow")
-    else:
-        logger.warning(f"Received unhandled {source} event type: {event_type}")
-
-    return "Event processed successfully", 200
-
+        return "Event processed successfully", 200
+    except Exception as e:
+        logger.error(f"Error processing event: {e}", exc_info=True)
+        return f"Error processing event: {e}", 500
