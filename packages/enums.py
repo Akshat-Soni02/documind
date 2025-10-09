@@ -17,9 +17,9 @@ class AgentsEnum(Enum):
 
 class FeaturesEnum(Enum):
     README = "readme"
-    CODE_ARCH = "code_architecture"
-    TEST_GEN = "test_gen"
-    API_DOC = "api_doc"
+    CODE_ARCH = "architecture"
+    TEST_GEN = "test_cases"
+    API_DOC = "swagger"
 
 # Create aliases for backward compatibility
 agents = AgentsEnum

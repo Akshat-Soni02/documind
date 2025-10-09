@@ -462,19 +462,19 @@ class GitHubClient(GitClient):
         return repo_path
 
     def validate_event(self, event_type: str, repo_config: dict, payload: dict) -> bool:
-        if event_type == event_type.PUSH:
+        if event_type == GitEventTypeEnum.PUSH.value:
             ref = payload.get('ref', 'N/A')
-            if repo_config.get('monitor_branch') == ref.split('/')[-1]:
+            if repo_config.monitor_branch == ref.split('/')[-1]:
                 return True
             else:
                 return False
-        elif event_type == event_type.PR_LABEL:
+        elif event_type == GitEventTypeEnum.PR_LABEL.value:
             action = payload.get('action', 'N/A')
-            if action == 'labeled' and payload.get('label', {}).get('name', 'N/A') == repo_config.get('triggers', {}).get('pr_label', 'N/A') and payload.get('pull_request', {}).get('base', {}).get('ref', 'N/A').split('/')[-1] == repo_config.get('monitor_branch'):
+            if action == 'labeled' and payload.get('label', {}).get('name', 'N/A') == repo_config.triggers.get('pr_label', 'N/A') and payload.get('pull_request', {}).get('base', {}).get('ref', 'N/A').split('/')[-1] == repo_config.monitor_branch:
                 return True
             else:
                 return False
-        elif event_type == event_type.BASELINE_COMMIT:
+        elif event_type == GitEventTypeEnum.BASELINE_COMMIT.value:
             # todo: incomplete logic
             return True
         else:

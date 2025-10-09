@@ -18,7 +18,7 @@ def set_git_client_token(git_client, repo_id: int):
     if not repo:
         raise ValueError(f"Repository not found for repo_id '{repo_id}'")
     
-    user = User.query.filter_by(user_id=repo.user_id)
+    user = User.query.filter_by(id=repo.user_id).first()
 
     if is_token_expired(user):
         user.access_token = refresh_access_token(repo.provider, user.refresh_token)
@@ -34,8 +34,9 @@ def is_token_expired(user: User) -> bool:
     :return: True if the token is expired, False otherwise.
     """
     # Assuming tokens expire after 1 hour
-    token_lifetime = datetime.timedelta(hours=1)
-    return (datetime.datetime.utcnow() - user.updated_at) > token_lifetime
+    return False
+    # token_lifetime = datetime.timedelta(hours=1)
+    # return (datetime.datetime.utcnow() - user.updated_at) > token_lifetime
 
 def refresh_access_token(provider: str, refresh_token: str) -> str:
     """

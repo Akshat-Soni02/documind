@@ -4,6 +4,9 @@ from dotenv import load_dotenv
 load_dotenv()
 
 class Config:
+    DEFAULT_YML_PATH = os.getenv("DEFAULT_YML_PATH", "documind.yml")
+    DEFAULT_YML_BRANCH = os.getenv("DEFAULT_YML_BRANCH", "main")
+
     # Git configurations
     github_url = os.getenv("GITHUB_URL", "https://api.github.com")
     gitlab_url = os.getenv("GITLAB_URL", "https://gitlab.com")
@@ -11,11 +14,13 @@ class Config:
     gitlab_pat = os.getenv("GITLAB_PAT", "default_secret")
     
     # Server configurations
-    HOST = os.getenv("HOST", '0.0.0.0')
-    PORT = int(os.getenv("PORT", "5000"))
+    # HOST = os.getenv("HOST", '0.0.0.0')
+    # PORT = int(os.getenv("PORT", "5000"))
+
+    BASE_DIR = os.getenv("BASE_DIR", "repos")
     
     # Weaviate configurations
-    WEAVIATE_URL = os.getenv("WEAVIATE_URL", "http://localhost:8080")
+    WEAVIATE_URL = os.getenv("WEAVIATE_URL", "http://34.47.250.128:8080")
     
     # Gemini configurations
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
@@ -35,7 +40,7 @@ class Config:
     GITLAB_CLIENT_ID = os.getenv("GITLAB_CLIENT_ID", "xxx")
     GITLAB_CLIENT_SECRET = os.getenv("GITLAB_CLIENT_SECRET", "xxx")
     HOST = os.getenv("HOST", '0.0.0.0')
-    PORT = int(os.getenv("PORT", "8080"))
+    PORT = int(os.getenv("PORT", "8082"))
     SQLALCHEMY_DATABASE_URI = os.getenv("DB_CONNECTION_URI", "postgresql://myuser:mypass@localhost:5432/documind_db")
     SQLALCHEMY_TRACK_MODIFICATIONS = os.getenv("SQLALCHEMY_TRACK_MODIFICATIONS", "False") == "True"
 

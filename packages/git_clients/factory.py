@@ -8,9 +8,9 @@ def get_git_client(provider: str) -> GitClientEnum:
     """
     Returns an instance of the appropriate GitClient based on the provider.
     """
-    if provider == GitClientEnum.GITHUB:
+    if provider == GitClientEnum.GITHUB.value:
         return GitHubClient()
-    elif provider == GitClientEnum.GITLAB:
+    elif provider == GitClientEnum.GITLAB.value:
         return GitLabClient()
     else:
         raise ValueError(f"Unknown provider: {provider}")
@@ -59,9 +59,9 @@ def get_safe_content(content: str, file_path: Optional[str] = None) -> str:
 
 
 def get_repo_id(event, source):
-    if source == GitClientEnum.GITHUB:
+    if source == GitClientEnum.GITHUB.value:
         return event.get("repository").get("id")
-    elif source == GitClientEnum.GITLAB:
+    elif source == GitClientEnum.GITLAB.value:
         return event.get("project").get("id")
     else:
         return None

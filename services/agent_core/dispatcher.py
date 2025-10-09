@@ -93,51 +93,57 @@ class Dispatcher:
                 'before_content': before_content,
                 'after_content': after_content
             })
+        
+        for file in workflow_input:
+            logger.info(f"File: {file['filename']}")
+            logger.info(f"Before content: {file['before_content']}")
+            logger.info(f"After content: {file['after_content']}")
+        
 
         # Prepare agents and their respective file filters
-        agent_tasks = []
-        try:
-            with ThreadPoolExecutor() as executor:
-                for agent_config in self.repo_config.get('agents', []):
-                    agent_name = agent_config.get('name')
-                    if agent_name == AgentsEnum.TEST_GEN:
-                        # Include all files except YAML or JSON files
-                        test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
-                        if test_gen_files:
-                            agent_tasks.append(executor.submit(self.run_agent, agent_name, test_gen_files, repo_id, vector_repo_id))
-                    elif agent_name == AgentsEnum.API_DOC:
-                        # Include all files except *.test.* files or JSON files
-                        api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
-                        if api_doc_files:
-                            agent_tasks.append(executor.submit(self.run_agent, agent_name, api_doc_files, repo_id, vector_repo_id))
-                    elif agent_name == AgentsEnum.CODE_ARCH:
-                        # Include all files except *.test.* files, YAML files, or JSON files
-                        code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
-                        if code_arch_files:
-                            agent_tasks.append(executor.submit(self.run_agent, agent_name, code_arch_files, repo_id, vector_repo_id))
-                    elif agent_name == AgentsEnum.README:
-                        readme_files = workflow_input # README agent might need all files
-                        if readme_files:
-                            agent_tasks.append(executor.submit(self.run_agent, agent_name, readme_files, repo_id, vector_repo_id))
-        except Exception as e:
-            logger.error(f"Error preparing agent tasks: {e}")
+        # agent_tasks = []
+        # try:
+        #     with ThreadPoolExecutor() as executor:
+        #         for agent_config in self.repo_config.get('agents', []):
+        #             agent_name = agent_config.get('name')
+        #             if agent_name == AgentsEnum.TEST_GEN.value:
+        #                 # Include all files except YAML or JSON files
+        #                 test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
+        #                 if test_gen_files:
+        #                     agent_tasks.append(executor.submit(self.run_agent, agent_name, test_gen_files, repo_id, vector_repo_id))
+        #             elif agent_name == AgentsEnum.API_DOC.value:
+        #                 # Include all files except *.test.* files or JSON files
+        #                 api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
+        #                 if api_doc_files:
+        #                     agent_tasks.append(executor.submit(self.run_agent, agent_name, api_doc_files, repo_id, vector_repo_id))
+        #             elif agent_name == AgentsEnum.CODE_ARCH.value:
+        #                 # Include all files except *.test.* files, YAML files, or JSON files
+        #                 code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
+        #                 if code_arch_files:
+        #                     agent_tasks.append(executor.submit(self.run_agent, agent_name, code_arch_files, repo_id, vector_repo_id))
+        #             elif agent_name == AgentsEnum.README.value:
+        #                 readme_files = workflow_input # README agent might need all files
+        #                 if readme_files:
+        #                     agent_tasks.append(executor.submit(self.run_agent, agent_name, readme_files, repo_id, vector_repo_id))
+        # except Exception as e:
+        #     logger.error(f"Error preparing agent tasks: {e}")
 
-            # Wait for all agents to complete and collect their outputs
-            agent_outputs = {}
-            for future in as_completed(agent_tasks):
-                try:
-                    agent, result = future.result()
-                    agent_outputs[agent] = result
-                except Exception as e:
-                    logger.error(f"Error during agent execution: {e}")
+        #     # Wait for all agents to complete and collect their outputs
+        #     agent_outputs = {}
+        #     for future in as_completed(agent_tasks):
+        #         try:
+        #             agent, result = future.result()
+        #             agent_outputs[agent] = result
+        #         except Exception as e:
+        #             logger.error(f"Error during agent execution: {e}")
 
-        # Consolidate outputs from all agents
-        logger.info("Consolidating outputs from all agents")
-        self.consolidate_outputs(agent_outputs, repo_path, self.repo_config.monitor_branch)
+        # # Consolidate outputs from all agents
+        # logger.info("Consolidating outputs from all agents")
+        # self.consolidate_outputs(agent_outputs, repo_path, self.repo_config.monitor_branch)
 
-        # Perform any final actions with the consolidated output
-        logger.info(f"Label dispatch completed for repo: {repo_path}.")
-        logger.info("Consolidation complete")
+        # # Perform any final actions with the consolidated output
+        # logger.info(f"Label dispatch completed for repo: {repo_path}.")
+        # logger.info("Consolidation complete")
 
     # this on hold for now
 
@@ -188,7 +194,11 @@ class Dispatcher:
                 })
             except Exception as e:
                 logger.warning(f"Could not retrieve content for file {file['filename']} at {after_sha}: {e}. Skipping.")
-                continue
+                
+                
+        for file in updated_files:
+            logger.info(f"File: {file['filename']}")
+            logger.info(f"Updated content: {file['content']}")
 
         # vector db update call
         if not check_repo_exists(vector_repo_id):
@@ -268,17 +278,17 @@ class Dispatcher:
 
             for update in agent_updates:
                 # --- Handle Swagger or OpenAPI diffs
-                if agent_name == AgentsEnum.API_DOC and update.get("output_mode") == "diff" and update.get("content"):
+                if agent_name == AgentsEnum.API_DOC.value and update.get("output_mode") == "diff" and update.get("content"):
                     all_diffs.append(update["content"])
                     logger.info(f"Collected API_DOC diff for {update.get('filename', 'unknown file')}.")
 
                 # --- Handle test generation diffs
-                elif agent_name == AgentsEnum.TEST_GEN and update.get("diff"):
+                elif agent_name == AgentsEnum.TEST_GEN.value and update.get("diff"):
                     all_diffs.append(update["diff"])
                     logger.info(f"Collected TEST_GEN diff for {update.get('filename', 'unknown file')}.")
 
                 # --- Handle README or documentation diffs
-                elif agent_name == AgentsEnum.README and update.get("diff"):
+                elif agent_name == AgentsEnum.README.value and update.get("diff"):
                     all_diffs.append(update["diff"])
                     logger.info(f"Collected README diff for {update.get('filename', 'unknown file')}.")
 

@@ -28,14 +28,14 @@ class RepoConfig:
         for feature, details in features.items():
             if details.get('state', 'off') == 'on':
                 agent = None
-                if feature == repo_features.README:
-                    agent = workflow_agents.README
-                elif feature == repo_features.CODE_ARCH:
-                    agent = workflow_agents.CODE_ARCH
-                elif feature == repo_features.TEST_GEN:
-                    agent = workflow_agents.TEST_GEN
-                elif feature == repo_features.API_DOC:
-                    agent = workflow_agents.API_DOC
+                if feature == repo_features.README.value:
+                    agent = workflow_agents.README.value
+                elif feature == repo_features.CODE_ARCH.value:
+                    agent = workflow_agents.CODE_ARCH.value
+                elif feature == repo_features.TEST_GEN.value:
+                    agent = workflow_agents.TEST_GEN.value
+                elif feature == repo_features.API_DOC.value:
+                    agent = workflow_agents.API_DOC.value
                 else:
                     continue
                 agents.append({

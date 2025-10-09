@@ -19,6 +19,8 @@ def ingest_repository(vector_repo_id: str, chunking_strategy: str = 'ast'):
     """Clone, parse, embed, and store repository in Weaviate."""
     try:
         repo_path = os.path.join(Config.BASE_DIR, vector_repo_id)
+
+        logger.info(f"Ingesting repository: {vector_repo_id} with chunking strategy: {chunking_strategy}")
         
         # Load and process codebase
         logger.info(f"Starting ingestion for: {vector_repo_id}")

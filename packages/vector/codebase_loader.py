@@ -259,8 +259,9 @@ class CodebaseLoader:
                     page_content=chunk_data['content'],
                     metadata=chunk_data['metadata']
                 )
+                logger.info("printing docs::::")
+                logger.info(doc)
                 documents.append(doc)
-            
             return documents
             
         except Exception as e:

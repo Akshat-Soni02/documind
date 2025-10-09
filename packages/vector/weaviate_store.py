@@ -7,7 +7,15 @@ from langchain_core.documents import Document
 import google.generativeai as genai
 from config import Config
 
-logger = logging.getLogger(__name__)
+
+# Import sentence transformers as fallback
+try:
+    from sentence_transformers import SentenceTransformer
+    SENTENCE_TRANSFORMERS_AVAILABLE = True
+except ImportError:
+    SENTENCE_TRANSFORMERS_AVAILABLE = False
+
+logger = logging.getLogger('DocuMind_Server')
 
 class WeaviateVectorStore:
     """Manages Weaviate vector store for code embeddings using Gemini embeddings."""
@@ -15,19 +23,43 @@ class WeaviateVectorStore:
     def __init__(self, repo_id: str):
         self.repo_id = repo_id
         self.class_name = f"CodeChunk_{repo_id.replace('-', '_')}"
+
+        logger.info("Initializing WeaviateVectorStore...")
+        logger.info("weaviate url: {Config.WEAVIATE_URL}")
+
+        weaviate_url = Config.WEAVIATE_URL
+        if not weaviate_url:
+            raise ValueError("WEAVIATE_URL not found in environment")
         
         # Initialize Weaviate client (v3 API - compatible with Weaviate 1.21.7)
         self.client = weaviate.Client(
-            url=os.getenv("WEAVIATE_URL", "http://localhost:8080")
+            url=Config.WEAVIATE_URL
         )
         
         # Initialize Gemini for embeddings
-        api_key = os.getenv("GEMINI_API_KEY")
-        if not api_key:
-            raise ValueError("GEMINI_API_KEY not found in environment")
+        api_key = Config.GEMINI_API_KEY
+        # if not api_key:
+        #     raise ValueError("GEMINI_API_KEY not found in environment")
         
-        genai.configure(api_key=api_key)
-        self.embedding_model = genai.GenerativeModel('gemini-1.5-flash')
+        # genai.configure(api_key=api_key)
+        # self.embedding_model = genai.GenerativeModel('gemini-1.5-flash')
+        if api_key:
+            genai.configure(api_key=api_key)
+            self.embedding_model = genai.GenerativeModel('gemini-1.5-flash')
+        else:
+            logger.warning("⚠️ GEMINI_API_KEY not found, using sentence transformers")
+            self.embedding_model = None
+        
+        # Initialize sentence transformers as fallback
+        if SENTENCE_TRANSFORMERS_AVAILABLE:
+            try:
+                self.sentence_model = SentenceTransformer('all-MiniLM-L6-v2')
+                logger.info("✅ Loaded sentence transformer model")
+            except Exception as e:
+                logger.warning(f"⚠️ Failed to load sentence transformer: {e}")
+                self.sentence_model = None
+        else:
+            self.sentence_model = None
         
         # Setup schema
         self._setup_schema()
@@ -117,6 +149,49 @@ class WeaviateVectorStore:
             logger.error(f"❌ Embedding generation failed: {e}")
             # Return a zero vector as fallback
             return [0.0] * 768
+    def _generate_query_embedding(self, text: str) -> List[float]:
+        """Generate embedding for search queries using Gemini or sentence transformers."""
+        # Try Gemini first if available
+        if self.embedding_model:
+            try:
+                response = genai.embed_content(
+                    model="models/embedding-001",
+                    content=text,
+                    task_type="retrieval_query"  # Specific task type for queries
+                )
+                
+                if hasattr(response, 'embedding') and response.embedding:
+                    embedding = response.embedding
+                    logger.debug(f"✅ Generated Gemini query embedding: {len(embedding)} dimensions")
+                    return embedding
+            except Exception as e:
+                logger.warning(f"⚠️ Gemini query embedding failed: {e}, trying sentence transformers")
+        
+        # Try sentence transformers as fallback
+        if self.sentence_model:
+            try:
+                embedding = self.sentence_model.encode(text).tolist()
+                logger.debug(f"✅ Generated sentence transformer query embedding: {len(embedding)} dimensions")
+                return embedding
+            except Exception as e:
+                logger.warning(f"⚠️ Sentence transformer query failed: {e}, using hash fallback")
+        
+        # Final fallback to hash-based embedding
+        return self._generate_fallback_embedding(text)
+        
+    def _generate_fallback_embedding(self, text: str) -> List[float]:
+        """Generate fallback hash-based embedding."""
+        try:
+            import hashlib
+            text_hash = hashlib.md5(text.encode()).hexdigest()
+            embedding = [float(int(text_hash[i:i+2], 16)) / 255.0 for i in range(0, 32, 2)]
+            # Pad or truncate to 768 dimensions
+            while len(embedding) < 768:
+                embedding.append(0.0)
+            return embedding[:768]
+        except Exception as e:
+            logger.error(f"❌ Fallback embedding generation failed: {e}")
+            return [0.0] * 768
     
     def add_documents(self, documents: List[Document]) -> Dict:
         """Add documents to Weaviate with embeddings."""
@@ -133,7 +208,7 @@ class WeaviateVectorStore:
             # Add documents to batch
             for doc in documents:
                 # Generate embedding
-                embedding = self._generate_embedding(doc.page_content)
+                embedding = self._generate_query_embedding(doc.page_content)
                 
                 # Create object properties
                 obj_properties = {
@@ -177,7 +252,7 @@ class WeaviateVectorStore:
                 similarity_threshold = Config.SIMILARITY_THRESHOLD
             
             # Generate query embedding
-            query_embedding = self._generate_embedding(query)
+            query_embedding = self._generate_query_embedding(query)
             
             # Perform vector search (v3 API)
             result = self.client.query.get(
