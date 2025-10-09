@@ -20,3 +20,5 @@ langchain-core
 sentence-transformers
 psycopg2-binary
 flask-sqlalchemy
+setuptools
+unidiff

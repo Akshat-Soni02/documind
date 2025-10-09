@@ -3,8 +3,8 @@ import logging
 from packages.git_clients.git_client import GitClient
 from config import Config
 
-from vector.weaviate_store import WeaviateVectorStore
-from vector.codebase_loader import CodebaseLoader
+from packages.vector.weaviate_store import WeaviateVectorStore
+from packages.vector.codebase_loader import CodebaseLoader
 
 import os
 

@@ -38,3 +38,6 @@ class Config:
     PORT = int(os.getenv("PORT", "8080"))
     SQLALCHEMY_DATABASE_URI = os.getenv("DB_CONNECTION_URI", "postgresql://myuser:mypass@localhost:5432/documind_db")
     SQLALCHEMY_TRACK_MODIFICATIONS = os.getenv("SQLALCHEMY_TRACK_MODIFICATIONS", "False") == "True"
+
+    ADK_URL = os.getenv("ADK_URL", "http://localhost:8000")
+
