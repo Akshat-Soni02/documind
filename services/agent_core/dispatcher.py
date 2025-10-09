@@ -1,11 +1,14 @@
 import logging
+import json
 from pathlib import Path
 from packages.enums import AgentsEnum
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from packages.consolidation import  group_diffs_by_file, process_llm_diffs
+from packages.consolidation import group_diffs_by_file, process_llm_diffs
 
 from packages.vector.vector_db import check_repo_exists, ingest_repository, update_vectors
 from services.db_helper.repository_service import get_repository_details
+
+from services.agent_core.adk_service import run_agent, create_session
 
 logger = logging.getLogger('DocuMind_Server')
 
@@ -32,10 +35,19 @@ logger = logging.getLogger('DocuMind_Server')
 class Dispatcher:
 
     def __init__(self, git_client, repo_config):
+        """
+        Initializes the Dispatcher with a Git client and repository configuration.
+
+        Args:
+            git_client: An instance of a GitClient (e.g., GitHubClient, GitLabClient).
+            repo_config: A dictionary or object containing repository configuration.
+        """
         self.git_client = git_client
         self.repo_config = repo_config
 
-    def label_dispatcher(self, payload, vector_repo_id: str):
+    def label_dispatcher(self, payload, repo_id: str, vector_repo_id: str):
+        logger.info(f"Starting label_dispatcher for repo_id: {repo_id}, vector_repo_id: {vector_repo_id}")
+
         """
         Method to handle operations triggered by a label event.
         Executes all agents in parallel and consolidates their outputs.
@@ -43,13 +55,17 @@ class Dispatcher:
         if not payload:
             logger.warning("Payload missing for dispatcher")
             return
-        
+
         if not check_repo_exists(vector_repo_id):
-            # clone in local
-            # ingest local code
-            git_url = self.git_client.get_git_url(payload)
-            self.git_client.clone_repo(git_url, vector_repo_id)
-            ingest_repository(vector_repo_id)
+            logger.info(f"Repository {vector_repo_id} not found in vector DB. Cloning and ingesting.")
+            try:
+                git_url = self.git_client.get_git_url(payload)
+                self.git_client.clone_repo(git_url, vector_repo_id)
+                ingest_repository(vector_repo_id)
+                logger.info(f"Successfully cloned and ingested {vector_repo_id}.")
+            except Exception as e:
+                logger.error(f"Error cloning or ingesting repository {vector_repo_id}: {e}")
+                return
 
         base_sha = self.git_client.get_pr_base_sha(payload)
         head_sha = self.git_client.get_pr_head_sha(payload)
@@ -60,13 +76,17 @@ class Dispatcher:
         changed_files_obj = self.git_client.get_file_diff(repo_path, base_sha, head_sha)
         changed_files = changed_files_obj.get('files', [])
 
-        logger.info(f"Found {len(changed_files)} changed files")
+        logger.info(f"Found {len(changed_files)} changed files between {base_sha} and {head_sha}.")
 
         workflow_input = []
 
         for file in changed_files:
-            before_content = self.git_client.get_file_content(repo_path, file['filename'], base_sha)
-            after_content = self.git_client.get_file_content(repo_path, file['filename'], head_sha)
+            try:
+                before_content = self.git_client.get_file_or_dir_content(repo_path, file['filename'], base_sha)
+                after_content = self.git_client.get_file_or_dir_content(repo_path, file['filename'], head_sha)
+            except Exception as e:
+                logger.warning(f"Could not retrieve content for file {file['filename']}: {e}. Skipping this file.")
+                continue
 
             workflow_input.append({
                 'filename': file['filename'],
@@ -74,33 +94,33 @@ class Dispatcher:
                 'after_content': after_content
             })
 
-        # Simulating agent processing
-        def run_agent(agent, files):
-            logger.info(f"Running agent: {agent}")
-            result = agent.process(files)
-            logger.info(f"Agent {agent} completed")
-            return agent, result
-
         # Prepare agents and their respective file filters
         agent_tasks = []
-        with ThreadPoolExecutor() as executor:
-            for agent in self.repo_config.get('agents', {}):
-                if agent == AgentsEnum.TEST_GEN:
-                    # Include all files except YAML or JSON files
-                    test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
-                    agent_tasks.append(executor.submit(run_agent, agent, test_gen_files))
-                elif agent == AgentsEnum.API_DOC:
-                    # Include all files except *.test.* files or JSON files
-                    api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
-                    agent_tasks.append(executor.submit(run_agent, agent, api_doc_files))
-                elif agent == AgentsEnum.CODE_ARCH:
-                    # Include all files except *.test.* files, YAML files, or JSON files
-                    code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
-                    agent_tasks.append(executor.submit(run_agent, agent, code_arch_files))
-                elif agent == AgentsEnum.README:
-                    # Include all files (example logic, adjust as needed)
-                    readme_files = workflow_input
-                    agent_tasks.append(executor.submit(run_agent, agent, readme_files))
+        try:
+            with ThreadPoolExecutor() as executor:
+                for agent_config in self.repo_config.get('agents', []):
+                    agent_name = agent_config.get('name')
+                    if agent_name == AgentsEnum.TEST_GEN:
+                        # Include all files except YAML or JSON files
+                        test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
+                        if test_gen_files:
+                            agent_tasks.append(executor.submit(self.run_agent, agent_name, test_gen_files, repo_id, vector_repo_id))
+                    elif agent_name == AgentsEnum.API_DOC:
+                        # Include all files except *.test.* files or JSON files
+                        api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
+                        if api_doc_files:
+                            agent_tasks.append(executor.submit(self.run_agent, agent_name, api_doc_files, repo_id, vector_repo_id))
+                    elif agent_name == AgentsEnum.CODE_ARCH:
+                        # Include all files except *.test.* files, YAML files, or JSON files
+                        code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
+                        if code_arch_files:
+                            agent_tasks.append(executor.submit(self.run_agent, agent_name, code_arch_files, repo_id, vector_repo_id))
+                    elif agent_name == AgentsEnum.README:
+                        readme_files = workflow_input # README agent might need all files
+                        if readme_files:
+                            agent_tasks.append(executor.submit(self.run_agent, agent_name, readme_files, repo_id, vector_repo_id))
+        except Exception as e:
+            logger.error(f"Error preparing agent tasks: {e}")
 
             # Wait for all agents to complete and collect their outputs
             agent_outputs = {}
@@ -109,15 +129,15 @@ class Dispatcher:
                     agent, result = future.result()
                     agent_outputs[agent] = result
                 except Exception as e:
-                    logger.error(f"Error while running agent: {e}")
+                    logger.error(f"Error during agent execution: {e}")
 
         # Consolidate outputs from all agents
         logger.info("Consolidating outputs from all agents")
-        consolidated_output = self.consolidate_outputs(agent_outputs,repo_path,self.repo_config.monitor_branch)
+        self.consolidate_outputs(agent_outputs, repo_path, self.repo_config.monitor_branch)
 
         # Perform any final actions with the consolidated output
+        logger.info(f"Label dispatch completed for repo: {repo_path}.")
         logger.info("Consolidation complete")
-        return consolidated_output
 
     # this on hold for now
 
@@ -129,6 +149,11 @@ class Dispatcher:
 
     def push_dispatcher(self, payload, vector_repo_id: str):
         """
+        Handles operations triggered by a push event.
+        It extracts changed files, updates the vector database, and potentially triggers agents.
+        
+        Args:
+            payload: The webhook payload from the Git provider.
         Method to handle operations triggered by a push event.
         """
         # from the push it uses payload and git diff tool
@@ -141,7 +166,7 @@ class Dispatcher:
         before_sha = payload.get("before")
         after_sha = payload.get("after")
 
-        if not all([repo_path, before_sha, after_sha]):
+        if not all([repo_path, before_sha, after_sha]): # type: ignore
             print("ERROR: Missing repository path, before SHA, or after SHA in payload.")
             return
 
@@ -150,42 +175,80 @@ class Dispatcher:
         changed_files_dic = self.git_client.get_file_diff(repo_path, before_sha, after_sha)
         changed_files = changed_files_dic.get('files', [])
 
-        logger.info(f"Found {len(changed_files)} changed files")
+        logger.info(f"Found {len(changed_files)} changed files in push event.")
 
         updated_files = []
 
         for file in changed_files:
-            updated_content = self.git_client.get_file_or_dir_content(repo_path, file['filename'], after_sha)
-            updated_files.append({
-                'filename': file['filename'],
-                'content': updated_content,
-
-            })
+            try:
+                updated_content = self.git_client.get_file_or_dir_content(repo_path, file['filename'], after_sha)
+                updated_files.append({
+                    'filename': file['filename'],
+                    'content': updated_content,
+                })
+            except Exception as e:
+                logger.warning(f"Could not retrieve content for file {file['filename']} at {after_sha}: {e}. Skipping.")
+                continue
 
         # vector db update call
         if not check_repo_exists(vector_repo_id):
-            # clone in local
-            # ingest local code
-            git_url = self.git_client.get_git_url(payload)
-            self.git_client.clone_repo(git_url, vector_repo_id)
-            ingest_repository(vector_repo_id)
+            logger.info(f"Repository {vector_repo_id} not found in vector DB. Cloning and ingesting.")
+            try:
+                git_url = self.git_client.get_git_url(payload)
+                self.git_client.clone_repo(git_url, vector_repo_id)
+                ingest_repository(vector_repo_id)
+                logger.info(f"Successfully cloned and ingested {vector_repo_id}.")
+            except Exception as e:
+                logger.error(f"Error cloning or ingesting repository {vector_repo_id}: {e}")
+                return
         else:
-            # update the db by sending diff
-            # file_name, file_path, content
-            update_vectors(vector_repo_id, updated_files)
+            logger.info(f"Updating vectors for {len(updated_files)} changed files in {vector_repo_id}.")
+            try:
+                update_vectors(vector_repo_id, updated_files)
+                logger.info("Vector database updated successfully.")
+            except Exception as e:
+                logger.error(f"Error updating vectors for {vector_repo_id}: {e}")
+
+        logger.info(f"Push dispatch completed for repo: {repo_path}.")
 
 
+     # Simulating agent processing
+    def run_agent(self, agent: str, files: list, repo_id: str, vector_repo_id: str) -> tuple[str, list[str]]:
+        """
+        Runs a specific agent with the given files and repository information.
+        
+        Returns:
+            A tuple containing the agent name and its output.
+        """
+        logger.info(f"Running agent: {agent}")
+
+        session_id = create_session(app_name=agent, user_id=vector_repo_id)
+
+        input_agent = {
+            "repo": {
+                "repo_id": repo_id,
+                "vector_repo_id": vector_repo_id
+            },
+            "files": files
+        }
+
+        input_text = json.dumps(input_agent)
+        updates = run_agent(app_name=agent, user_id=vector_repo_id, session_id=session_id, input_text=input_text)
+        logger.info(f"Agent {agent} completed for session: {session_id}")
+        return agent, {"status": "success", "updates": updates}
 
 
-    def consolidate_outputs(self, agent_outputs,repo_path,monitor_branch):
+    def consolidate_outputs(self, agent_outputs: dict, repo_path: str, monitor_branch: str):
         """
         Processes unified diff outputs from multiple agents and commits the applied changes.
 
         Args:
             agent_outputs: Dictionary containing outputs from agents (TEST_GEN, API_DOC, README, etc.)
-            commit_message: Commit message to use when committing the changes.
+            repo_path: The full path to the repository (e.g., 'owner/repo').
+            monitor_branch: The branch to which changes should be committed.
         """
         modified_files = []
+        all_diffs = []
 
         logger.info("\n Starting diff processing...\n")
 
@@ -193,27 +256,31 @@ class Dispatcher:
         for agent_name, output in agent_outputs.items():
             logger.info(f" Processing output from agent: {agent_name}")
 
-            # Skip agents with no diff or failed status
-            if output.get("status") != "success":
-                logger.info(f"Skipping {agent_name}: status = {output.get('status')}")
+            if not output or output.get("status") != "success":
+                logger.warning(f"Skipping {agent_name}: status is not 'success' or output is empty.")
                 continue
 
             # Extract potential diff content depending on agent type
-            diffs = []
+            agent_updates = output.get("updates", [])
+            if not agent_updates:
+                logger.info(f"Agent {agent_name} returned no updates.")
+                continue
 
-            # --- Handle Swagger or OpenAPI diffs
-            if agent_name == "API_DOC":
-                swagger_update = output.get("swagger_updates", {})
-                if swagger_update.get("output_mode") == "diff" and swagger_update.get("content"):
-                    diffs.append(swagger_update["content"])
+            for update in agent_updates:
+                # --- Handle Swagger or OpenAPI diffs
+                if agent_name == AgentsEnum.API_DOC and update.get("output_mode") == "diff" and update.get("content"):
+                    all_diffs.append(update["content"])
+                    logger.info(f"Collected API_DOC diff for {update.get('filename', 'unknown file')}.")
 
-            # --- Handle test generation diffs
-            elif agent_name == "TEST_GEN" and output.get("diff"):
-                diffs.append(output["diff"])
+                # --- Handle test generation diffs
+                elif agent_name == AgentsEnum.TEST_GEN and update.get("diff"):
+                    all_diffs.append(update["diff"])
+                    logger.info(f"Collected TEST_GEN diff for {update.get('filename', 'unknown file')}.")
 
-            # --- Handle README or documentation diffs
-            elif agent_name == "README" and output.get("diff"):
-                diffs.append(output["diff"])
+                # --- Handle README or documentation diffs
+                elif agent_name == AgentsEnum.README and update.get("diff"):
+                    all_diffs.append(update["diff"])
+                    logger.info(f"Collected README diff for {update.get('filename', 'unknown file')}.")
 
             # --- Other agents might not produce diffs (e.g., CODE_ARCH)
             else:
@@ -257,16 +324,16 @@ class Dispatcher:
             # Convert applied_files to changes format required by push_commit
             changes = []
             for file_path_str in applied_files:
-                # Read the current content of the file after applying patches
                 try:
                     file_path = Path(file_path_str)
-                    with open(file_path, 'r') as f:
+                    with open(file_path, 'r', encoding="utf-8") as f:
                         file_content = f.read()
-                    
+
                     changes.append({
                         'file_path': file_path_str,
                         'content': file_content,
                         'action': 'update'  # Since we're applying patches to existing files
+                        # TODO: Handle 'create' and 'delete' actions based on diff analysis
                     })
                 except Exception as e:
                     logger.error(f"Error reading file {file_path_str} for commit: {e}")
