@@ -78,7 +78,10 @@ def apply_hunks_to_lines(lines, hunks):
             if line.is_removed:
                 del new_lines[insert_pos]
             elif line.is_added:
-                new_lines.insert(insert_pos, line.value)
+                line_value = line.value
+                if not line_value.endswith('\n'):
+                    line_value += '\n'
+                new_lines.insert(insert_pos, line_value)
                 insert_pos += 1
             else:  # context line
                 insert_pos += 1
