@@ -3,6 +3,10 @@ from packages.enums import AgentsEnum as workflow_agents, FeaturesEnum as repo_f
 # the repo config object will include documind.yml as well as repo info as well
 # like provider, repo_id etc
 
+import logging
+
+logger = logging.getLogger('DocuMind_Server')
+
 class RepoConfig:
     def __init__(self, data: dict, provider: str):
         """
@@ -24,9 +28,11 @@ class RepoConfig:
         :param features: Dictionary of features from the YAML file.
         :return: List of agents with their prompts.
         """
+        logger.info("converting features to agents👁️")
         agents = []
         for feature, details in features.items():
-            if details.get('state', 'off') == 'on':
+            logger.debug(f"feature {feature} is {details.get('status', False)}")
+            if details.get('status', False):
                 agent = None
                 if feature == repo_features.README.value:
                     agent = workflow_agents.README.value

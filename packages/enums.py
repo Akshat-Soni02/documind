@@ -11,7 +11,7 @@ class GitEventTypeEnum(Enum):
 
 class AgentsEnum(Enum):
     README = "readme_agent"
-    CODE_ARCH = "code_arch_agent"
+    CODE_ARCH = "arch_dia_agent"
     API_DOC = "api_doc_agent"
     TEST_GEN = "test_gen_agent"
 

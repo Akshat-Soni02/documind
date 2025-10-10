@@ -8,7 +8,7 @@ from packages.consolidation import group_diffs_by_file, process_llm_diffs
 from packages.vector.vector_db import check_repo_exists, ingest_repository, update_vectors
 from services.db_helper.repository_service import get_repository_details
 
-from services.agent_core.adk_service import run_agent, create_session
+from services.agent_core.adk_service import execute_agent, create_session
 
 logger = logging.getLogger('DocuMind_Server')
 
@@ -94,51 +94,53 @@ class Dispatcher:
                 'after_content': after_content
             })
         
-        for file in workflow_input:
-            logger.info(f"File: {file['filename']}")
-            logger.info(f"Before content: {file['before_content']}")
-            logger.info(f"After content: {file['after_content']}")
+        # for file in workflow_input:
+        #     logger.info(f"File: {file['filename']}")
+        #     logger.info(f"Before content: {file['before_content']}")
+        #     logger.info(f"After content: {file['after_content']}")
         
 
+        logger.info(f"Configured agents: {self.repo_config.agents}")
         # Prepare agents and their respective file filters
-        # agent_tasks = []
-        # try:
-        #     with ThreadPoolExecutor() as executor:
-        #         for agent_config in self.repo_config.get('agents', []):
-        #             agent_name = agent_config.get('name')
-        #             if agent_name == AgentsEnum.TEST_GEN.value:
-        #                 # Include all files except YAML or JSON files
-        #                 test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
-        #                 if test_gen_files:
-        #                     agent_tasks.append(executor.submit(self.run_agent, agent_name, test_gen_files, repo_id, vector_repo_id))
-        #             elif agent_name == AgentsEnum.API_DOC.value:
-        #                 # Include all files except *.test.* files or JSON files
-        #                 api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
-        #                 if api_doc_files:
-        #                     agent_tasks.append(executor.submit(self.run_agent, agent_name, api_doc_files, repo_id, vector_repo_id))
-        #             elif agent_name == AgentsEnum.CODE_ARCH.value:
-        #                 # Include all files except *.test.* files, YAML files, or JSON files
-        #                 code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
-        #                 if code_arch_files:
-        #                     agent_tasks.append(executor.submit(self.run_agent, agent_name, code_arch_files, repo_id, vector_repo_id))
-        #             elif agent_name == AgentsEnum.README.value:
-        #                 readme_files = workflow_input # README agent might need all files
-        #                 if readme_files:
-        #                     agent_tasks.append(executor.submit(self.run_agent, agent_name, readme_files, repo_id, vector_repo_id))
-        # except Exception as e:
-        #     logger.error(f"Error preparing agent tasks: {e}")
+        agent_tasks = []
+        try:
+            with ThreadPoolExecutor() as executor:
+                for agent_config in self.repo_config.agents:
+                    agent_name = agent_config.get('name')
+                    if agent_name == AgentsEnum.TEST_GEN.value:
+                        # Include all files except YAML or JSON files
+                        test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
+                        if test_gen_files:
+                            agent_tasks.append(executor.submit(self.run_agent, agent_name, test_gen_files, repo_id, vector_repo_id))
+                    elif agent_name == AgentsEnum.API_DOC.value:
+                        # Include all files except *.test.* files or JSON files
+                        api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
+                        if api_doc_files:
+                            agent_tasks.append(executor.submit(self.run_agent, agent_name, api_doc_files, repo_id, vector_repo_id))
+                    elif agent_name == AgentsEnum.CODE_ARCH.value:
+                        # Include all files except *.test.* files, YAML files, or JSON files
+                        code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
+                        if code_arch_files:
+                            agent_tasks.append(executor.submit(self.run_agent, agent_name, code_arch_files, repo_id, vector_repo_id))
+                    # elif agent_name == AgentsEnum.README.value:
+                    #     readme_files = workflow_input # README agent might need all files
+                    #     if readme_files:
+                    #         agent_tasks.append(executor.submit(self.run_agent, agent_name, readme_files, repo_id, vector_repo_id))
+        except Exception as e:
+            logger.error(f"Error preparing agent tasks: {e}")
 
-        #     # Wait for all agents to complete and collect their outputs
-        #     agent_outputs = {}
-        #     for future in as_completed(agent_tasks):
-        #         try:
-        #             agent, result = future.result()
-        #             agent_outputs[agent] = result
-        #         except Exception as e:
-        #             logger.error(f"Error during agent execution: {e}")
+        # Wait for all agents to complete and collect their outputs
+        agent_outputs = {}
+        for future in as_completed(agent_tasks):
+            try:
+                agent, result = future.result()
+                agent_outputs[agent] = result
+            except Exception as e:
+                logger.error(f"Error during agent execution: {e}")
 
-        # # Consolidate outputs from all agents
-        # logger.info("Consolidating outputs from all agents")
+        # Consolidate outputs from all agents
+        logger.info("Consolidating outputs from all agents")
+        logger.info(f"Agent outputs: {agent_outputs}")
         # self.consolidate_outputs(agent_outputs, repo_path, self.repo_config.monitor_branch)
 
         # # Perform any final actions with the consolidated output
@@ -237,14 +239,20 @@ class Dispatcher:
         input_agent = {
             "repo": {
                 "repo_id": repo_id,
-                "vector_repo_id": vector_repo_id
+                "vector_repo_id": vector_repo_id,
+                "branch_name": "flowcheck1"
             },
             "files": files
         }
 
         input_text = json.dumps(input_agent)
-        updates = run_agent(app_name=agent, user_id=vector_repo_id, session_id=session_id, input_text=input_text)
+        logger.info(f"Agent input: {input_text}")
+        logger.info(f"String input: {str(input_text)}")
+
+        updates = execute_agent(app_name=agent, user_id=vector_repo_id, session_id=session_id, agent_name=agent, input_text=input_text)
         logger.info(f"Agent {agent} completed for session: {session_id}")
+
+        logger.info(f"Agent {agent} output: {updates}")
         return agent, {"status": "success", "updates": updates}
 
 

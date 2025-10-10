@@ -20,7 +20,7 @@ logger = logging.getLogger('DocuMind_Server')
 class WeaviateVectorStore:
     """Manages Weaviate vector store for code embeddings using Gemini embeddings."""
     
-    def __init__(self, repo_id: str):
+    def __init__(self, repo_id: str, create_if_missing: bool = True):
         self.repo_id = repo_id
         self.class_name = f"CodeChunk_{repo_id.replace('-', '_')}"
 
@@ -43,9 +43,13 @@ class WeaviateVectorStore:
         
         # genai.configure(api_key=api_key)
         # self.embedding_model = genai.GenerativeModel('gemini-1.5-flash')
+        if create_if_missing:
+            # so it doesn't create schemas each time
+            self._setup_schema()
+
         if api_key:
             genai.configure(api_key=api_key)
-            self.embedding_model = genai.GenerativeModel('gemini-1.5-flash')
+            self.embedding_model = genai.GenerativeModel('gemini-2.0-flash-lite-001')
         else:
             logger.warning("⚠️ GEMINI_API_KEY not found, using sentence transformers")
             self.embedding_model = None
@@ -60,9 +64,7 @@ class WeaviateVectorStore:
                 self.sentence_model = None
         else:
             self.sentence_model = None
-        
-        # Setup schema
-        self._setup_schema()
+
     
     def _setup_schema(self):
         """Create or update Weaviate schema for code chunks."""
@@ -341,3 +343,67 @@ class WeaviateVectorStore:
                 "class_name": self.class_name,
                 "error": str(e)
             }
+        
+        
+    def delete_by_repo_id(self, repo_id: str) -> bool:
+        """Delete all chunks for a specific repository."""
+        try:
+            # Delete objects matching the repo_id
+            result = self.client.batch.delete_objects(
+                class_name=self.class_name,
+                where={
+                    "path": ["repo_id"],
+                    "operator": "Equal",
+                    "valueText": repo_id
+                }
+            )
+            
+            if result:
+                logger.info(f"✅ Deleted all chunks for repo_id: {repo_id}")
+                return True
+            else:
+                logger.warning(f"No chunks found for repo_id: {repo_id}")
+                return False
+                
+        except Exception as e:
+            logger.error(f"❌ Delete by repo_id failed: {e}")
+            return False
+        
+    def delete_repo_class(self):
+        """Delete the entire Weaviate class for this repo."""
+        try:
+            if self.client.schema.exists(self.class_name):
+                self.client.schema.delete_class(self.class_name)
+                logger.info(f"✅ Deleted class: {self.class_name}")
+                return True
+            else:
+                logger.warning(f"Class does not exist: {self.class_name}")
+                return False
+        except Exception as e:
+            logger.error(f"❌ Delete class failed: {e}")
+            return False
+
+        
+
+    def get_all_repos(self) -> List[str]:
+        """
+        Get all repo IDs currently present in Weaviate.
+        """
+        try:
+            schema = self.client.schema.get()
+            classes = schema.get("classes", [])
+            repo_ids = []
+
+            for cls in classes:
+                class_name = cls.get("class", "")
+                if class_name.startswith("CodeChunk_"):
+                    repo_id = class_name.replace("CodeChunk_", "").replace("_", "-")
+                    repo_ids.append(repo_id)
+
+            logger.info(f"✅ Found {len(repo_ids)} repos: {repo_ids}")
+            return repo_ids
+
+        except Exception as e:
+            logger.error(f"❌ Failed to retrieve repo list: {e}")
+            return []
+

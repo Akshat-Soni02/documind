@@ -85,7 +85,9 @@ def event_handler(event):
             logger.warning("Repository path not found in the event payload")
             return "Repository path not found", 200
         
+        
         set_git_client_token(git_client=git_client_instance, repo_id=repo_id)
+        print(f"repo path: {repo_path} having access_token: {git_client_instance.token}")
 
         repo_config_data = git_client_instance.get_file_or_dir_content(repo_path, Config.DEFAULT_YML_PATH, Config.DEFAULT_YML_BRANCH)
         repo_config_yml = yaml.safe_load(repo_config_data)
