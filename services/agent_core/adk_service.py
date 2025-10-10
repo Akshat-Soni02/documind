@@ -82,9 +82,11 @@ def execute_agent(app_name: str, user_id: str, session_id: str, agent_name: str,
             response_json = response.json()
             logger.info(f"Output from agent {agent_name}: {response_json}")
             result = get_final_output(response_json)
-            updates_array = result.get("diffs", []) if result else []
+            logger.info(f"Final output from agent {agent_name}: {result}")
+            data = json.loads(result)
+            diffs = data['diffs']  
             logger.info(f"Agent {agent_name} ran successfully for session {session_id}.")
-            return updates_array
+            return diffs
         else:
             logger.error(f"Failed to run agent {agent_name} for session {session_id}: {response.status_code} - {response.text}")
             raise Exception(f"Failed to run agent: {response.text}")
@@ -107,6 +109,6 @@ def get_final_output(trace: list):
         return last_item["content"]["parts"][0]["text"]
     
     if "errorCode" in last_item:
-        logger.warning(f"Agent failed to generate valid output: {last_item['finishReason']}")
-        
+        logger.error(f"Agent failed to generate valid output: {last_item['finishReason']}")
+
     return None

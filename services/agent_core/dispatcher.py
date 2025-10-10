@@ -141,11 +141,11 @@ class Dispatcher:
         # Consolidate outputs from all agents
         logger.info("Consolidating outputs from all agents")
         logger.info(f"Agent outputs: {agent_outputs}")
-        # self.consolidate_outputs(agent_outputs, repo_path, self.repo_config.monitor_branch)
+        self.consolidate_outputs(agent_outputs, repo_path, self.repo_config.monitor_branch)
 
         # # Perform any final actions with the consolidated output
-        # logger.info(f"Label dispatch completed for repo: {repo_path}.")
-        # logger.info("Consolidation complete")
+        logger.info(f"Label dispatch completed for repo: {repo_path}.")
+        logger.info("Consolidation complete")
 
     # this on hold for now
 
@@ -253,7 +253,7 @@ class Dispatcher:
         logger.info(f"Agent {agent} completed for session: {session_id}")
 
         logger.info(f"Agent {agent} output: {updates}")
-        return agent, {"status": "success", "updates": updates}
+        return agent, updates
 
 
     def consolidate_outputs(self, agent_outputs: dict, repo_path: str, monitor_branch: str):
