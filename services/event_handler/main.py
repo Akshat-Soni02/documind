@@ -3,12 +3,15 @@ from packages.git_clients.factory import get_git_client, get_repo_id
 from packages.git_clients.token_manager import set_git_client_token
 from packages.enums import GitClientEnum, GitEventTypeEnum
 
+from config import Config
+
 from packages.vector.vector_db import ingest_repository, check_repo_exists
 
 from services.agent_core.dispatcher import Dispatcher
 from services.db_helper.repository_service import get_repository_details, add_repository_details
 
 import logging
+import yaml
 
 logger = logging.getLogger('DocuMind_Server')
 
@@ -66,24 +69,40 @@ def event_handler(event):
         if source is None or event_type is None:
             logger.warning("Source or event_type missing in the event payload.")
             return "Source or event_type missing", 200
+        
+        logger.info(f"Received event from {source} of type {event_type}")
+        logger.info(f"predefined sources: {GitClientEnum.GITHUB.value}, {GitClientEnum.GITLAB.value}")
 
-        if source not in [GitClientEnum.GITHUB, GitClientEnum.GITLAB]:
+        if source not in [GitClientEnum.GITHUB.value, GitClientEnum.GITLAB.value]:
             logger.warning(f"Unknown event source: {source}")
             return "Unknown event source", 200
-
-        repo_config_instance = RepoConfig(event, source)
+        
         git_client_instance = get_git_client(source)
         repo_id = get_repo_id(event, source)
+
+        repo_path = git_client_instance.get_repo_path(event)
+        if not repo_path:
+            logger.warning("Repository path not found in the event payload")
+            return "Repository path not found", 200
+        
+        
+        set_git_client_token(git_client=git_client_instance, repo_id=repo_id)
+        print(f"repo path: {repo_path} having access_token: {git_client_instance.token}")
+
+        repo_config_data = git_client_instance.get_file_or_dir_content(repo_path, Config.DEFAULT_YML_PATH, Config.DEFAULT_YML_BRANCH)
+        repo_config_yml = yaml.safe_load(repo_config_data)
+        logger.info(repo_config_yml)
+
+        repo_config_instance = RepoConfig(repo_config_yml, source)
         monitoring_branch = repo_config_instance.get_monitoring_branch()
 
         vector_repo_id = f"{repo_id}_{monitoring_branch}"
 
-        set_git_client_token(git_client=git_client_instance, repo_id=repo_id)
 
         dispatcher_instance = Dispatcher(git_client_instance, repo_config_instance)
 
         if event_type == 'push' or event_type == 'Push Hook':
-            if git_client_instance.validate_event(GitEventTypeEnum.PUSH, repo_config_instance, event):
+            if git_client_instance.validate_event(GitEventTypeEnum.PUSH.value, repo_config_instance, event):
                 # check if the repo data exists in repo db, if not add the details in the repo db
                 if not get_repository_details(repo_id):
                     provider = source
@@ -96,7 +115,7 @@ def event_handler(event):
             else:
                 logger.info(f"Invalid push event from {source}, skipping workflow")
         elif event_type == 'pull_request' or event_type == 'Merge Request Hook':
-            if git_client_instance.validate_event(GitEventTypeEnum.PR_LABEL, repo_config_instance, event):
+            if git_client_instance.validate_event(GitEventTypeEnum.PR_LABEL.value, repo_config_instance, event):
                 # check if the repo data exists in repo db, if not add the details in the repo db
                 if not get_repository_details(repo_id):
                     provider = source

@@ -6,6 +6,8 @@ from urllib.parse import quote
 from .git_client import GitClient
 from config import Config
 
+from packages.enums import GitEventTypeEnum
+
 import logging
 import re
 import subprocess
@@ -572,13 +574,13 @@ class GitLabClient(GitClient):
         return repo_path
 
     def validate_event(self, event_type: str, repo_config: dict, payload: dict) -> bool:
-        if event_type == event_type.PUSH:
+        if event_type == GitEventTypeEnum.PUSH.value:
             ref = payload.get('ref', 'N/A')
-            if repo_config.get('monitor_branch') == ref.split('/')[-1]:
+            if repo_config.monitor_branch == ref.split('/')[-1]:
                 return True
             else:
                 return False
-        elif event_type == event_type.PR_LABEL:
+        elif event_type == GitEventTypeEnum.PR_LABEL.value:
             if payload.get("object_kind") == "merge_request" and "changes" in payload:
                 label_changes = payload["changes"].get("labels")
                 if label_changes:
@@ -589,11 +591,11 @@ class GitLabClient(GitClient):
                     added = current - previous
                     if added:
                         for label in added:
-                            if label == repo_config.get('triggers', {}).get('pr_label', 'N/A'):
+                            if label == repo_config.triggers.pr_label:
                                 return True
             else:
                 return False
-        elif event_type == event_type.BASELINE_COMMIT:
+        elif event_type == GitEventTypeEnum.BASELINE_COMMIT.value:
             # todo: incomplete logic
             return True
         else:

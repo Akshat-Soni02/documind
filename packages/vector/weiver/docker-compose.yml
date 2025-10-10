@@ -1,4 +1,3 @@
-
 services:
   weaviate:
     image: semitechnologies/weaviate:1.21.7
@@ -6,7 +5,7 @@ services:
       - --host
       - 0.0.0.0
       - --port
-      - '8080'
+      - "8080"
       - --scheme
       - http
     ports:
@@ -14,14 +13,14 @@ services:
     restart: on-failure
     environment:
       QUERY_DEFAULTS_LIMIT: 25
-      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: 'true'
-      PERSISTENCE_DATA_PATH: '/var/lib/weaviate'
-      DEFAULT_VECTORIZER_MODULE: 'none'
-      ENABLE_MODULES: ''
-      CLUSTER_HOSTNAME: 'node1'
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      DEFAULT_VECTORIZER_MODULE: "none"
+      ENABLE_MODULES: ""
+      CLUSTER_HOSTNAME: "node1"
       QUERY_MAXIMUM_RESULTS: 10000
       QUERY_MAXIMUM_BATCH_SIZE: 200
-      GOMEMLIMIT: '2GiB'
+      GOMEMLIMIT: "2GiB"
     volumes:
       - weaviate_data:/var/lib/weaviate
     healthcheck:

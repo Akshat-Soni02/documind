@@ -11,15 +11,15 @@ class GitEventTypeEnum(Enum):
 
 class AgentsEnum(Enum):
     README = "readme_agent"
-    CODE_ARCH = "code_arch_agent"
+    CODE_ARCH = "arch_dia_agent"
     API_DOC = "api_doc_agent"
     TEST_GEN = "test_gen_agent"
 
 class FeaturesEnum(Enum):
     README = "readme"
-    CODE_ARCH = "code_architecture"
-    TEST_GEN = "test_gen"
-    API_DOC = "api_doc"
+    CODE_ARCH = "architecture"
+    TEST_GEN = "test_cases"
+    API_DOC = "swagger"
 
 # Create aliases for backward compatibility
 agents = AgentsEnum

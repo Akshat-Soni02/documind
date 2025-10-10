@@ -65,6 +65,7 @@ class ASTChunker:
         structure_types = {
             'python': ['function_definition', 'class_definition', 'import_statement', 'if_statement', 'for_statement', 'while_statement'],
             'javascript': ['function_declaration', 'class_declaration', 'import_statement', 'if_statement', 'for_statement', 'while_statement'],
+            'typescript': ['function_declaration', 'class_declaration', 'import_statement', 'interface_declaration', 'type_alias_declaration', 'if_statement', 'for_statement', 'while_statement'],
             'java': ['method_declaration', 'class_declaration', 'import_declaration', 'if_statement', 'for_statement', 'while_statement'],
             'go': ['function_declaration', 'type_declaration', 'import_declaration', 'if_statement', 'for_statement'],
             'rust': ['function_item', 'struct_item', 'impl_item', 'use_declaration', 'if_expression', 'for_expression'],
@@ -107,6 +108,8 @@ class ASTChunker:
             ('.py', tree_sitter_python, 'python'),
             ('.js', tree_sitter_javascript, 'javascript'),
             ('.jsx', tree_sitter_javascript, 'javascript'),
+            ('.ts', tree_sitter_typescript, 'typescript'),
+            ('.tsx', tree_sitter_typescript, 'typescript'),
             ('.java', tree_sitter_java, 'java'),
             ('.go', tree_sitter_go, 'go'),
             ('.c', tree_sitter_c, 'c'),
@@ -127,6 +130,12 @@ class ASTChunker:
                     language = Language(module.language())
                 elif hasattr(module, 'language_builder'):
                     language = Language(module.language_builder())
+                elif hasattr(module, 'language_typescript') and ext in ['.ts', '.tsx']:
+                    # Special handling for TypeScript
+                    if ext == '.tsx':
+                        language = Language(module.language_tsx())
+                    else:
+                        language = Language(module.language_typescript())
                 else:
                     # Try to call the module directly
                     language = Language(module())

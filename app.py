@@ -21,7 +21,7 @@ from packages.vector.codebase_loader import CodebaseLoader
 from packages.git_clients.factory import get_git_client
 from packages.git_clients.token_manager import set_git_client_token
 
-from packages.vector.vector_db import query_codebase
+from packages.vector.vector_db import delete_repository, delete_repository_record, query_codebase, get_all_repositories
 
 from packages.db.routes.repo_routes import repo_bp
 from packages.db.db import db
@@ -127,12 +127,20 @@ def get_file_or_dir_content_tool():
 
         repo_id = payload.get("repo_id", None)
 
+        logger.info(f"get file or dir content tool hit with repo_id: {repo_id}")
+
         if repo_id == None:
-            return 'Invalid request. Missing repo_id', 400
+            return jsonify({'error': 'Invalid request. Missing repo_id'}), 400
+        
+        try:
+            repo_id = int(repo_id)
+        except ValueError:
+            logger.error(f"Invalid repo_id: {repo_id} in file or dir content tool")
+            return jsonify({'error': 'Invalid repo_id. Must be exactly as provided in input'}), 400
         
         repo_details = get_repository_details(repo_id)
         if not repo_details:
-            return f"Repository with repo_id {repo_id} not found", 404
+            return jsonify({"error": f"Repository with repo_id {repo_id} not found"}), 404
         
 
         provider = repo_details["provider"]
@@ -146,22 +154,22 @@ def get_file_or_dir_content_tool():
         ref = payload.get("ref", None) # comes from agent , first we need to give it to agent
 
         if repo_path == None:
-            return 'Invalid request. Missing repo_path', 400
+            return jsonify({'error': 'Invalid request. Missing repo_path'}), 400
         if path == None:
-            return 'Invalid request. Missing file_path', 400
+            return jsonify({'error': 'Invalid request. Missing file_path'}), 400
         if ref == None:
-            return 'Invalid request. Missing ref', 400
+            return jsonify({'error': 'Invalid request. Missing ref'}), 400
         
-        file_data = active_git_client.get_file_content(repo_path, path, ref)
+        file_data = active_git_client.get_file_or_dir_content(repo_path, path, ref)
 
         if isinstance(file_data, str):
             safe_data = get_safe_content(file_data, path)
-            return safe_data, 200
+            return jsonify({"content": safe_data}), 200
 
-        return file_data, 200
+        return jsonify({"content": file_data}), 200
     
     except Exception as e:
-        return str(e), 500
+        return jsonify({"error": str(e)}), 500
 
 
 @app.route('/tools/git/get-tree', methods=['POST'])
@@ -184,11 +192,19 @@ def get_tree_tool():
         repo_id = payload.get("repo_id", None)
 
         if repo_id is None:
-            return 'Invalid request. Missing repo_id', 400
+            return jsonify({'error': 'Invalid request. Missing repo_id'}), 400
+        
+        logger.info(f"get tree tool hit with repo_id: {repo_id}")
+        
+        try:
+            repo_id = int(repo_id)
+        except ValueError:
+            logger.error(f"Invalid repo_id: {repo_id} in get tree tool")
+            return jsonify({'error': 'Invalid repo_id. Must be exactly as provided in input'}), 400
         
         repo_details = get_repository_details(repo_id)
         if not repo_details:
-            return f"Repository with repo_id {repo_id} not found", 404
+            return jsonify({"error": f"Repository with repo_id {repo_id} not found"}), 404
         
         provider = repo_details["provider"]
         active_git_client = get_git_client(provider=provider)
@@ -198,13 +214,13 @@ def get_tree_tool():
         ref = payload.get("ref", None)
 
         if repo_path is None or ref is None:
-            return 'Invalid request. Missing repo_path or ref', 400
+            return jsonify({'error': 'Invalid request. Missing repo_path or ref'}), 400
         
         tree = active_git_client.get_tree(repo_path, ref)
-        return jsonify(tree), 200
+        return jsonify({"content": tree}), 200
     except Exception as e:
         logger.error(f"Error getting repository tree: {e}", exc_info=True)
-        return str(e), 500
+        return jsonify({"error": str(e)}), 500
 
 
 @app.route('/tools/vector/query', methods=['POST'])
@@ -212,16 +228,18 @@ def query_codebase_tool():
     """Search for similar code chunks using vector similarity."""
     try:
         data = request.get_json()
-        if not data or 'query' not in data or 'repo_id' not in data:
-            return jsonify({"error": "query and repo_id are required"}), 400
+        if not data or 'query' not in data or 'vector_repo_id' not in data:
+            return jsonify({"error": "query and vector_repo_id are required"}), 400
         
         query = data['query']
-        vector_repo_id = data['repo_id']
+        vector_repo_id = data['vector_repo_id']
         top_k = data.get('top_k', Config.DEFAULT_TOP_K)
         similarity_threshold = data.get('similarity_threshold', Config.SIMILARITY_THRESHOLD)
 
+        logger.info(f"query_codebase_tool hit with vector_repo_id: {vector_repo_id} and query: {query}")
+
         response = query_codebase(vector_repo_id, query, top_k, similarity_threshold)
-        return jsonify(response), 200
+        return jsonify({"content": response}), 200
         
     except Exception as e:
         logger.exception("Query error")
@@ -255,6 +273,44 @@ def pubsub_test():
         logger.error(f"An unexpected error occurred while processing message: {e}")
         # Pub/Sub will attempt to redeliver the message.
         return 'Internal Server Error', 500
+    
+
+@app.route('/auth', methods=['GET'])
+def github_callback():
+    code = request.args.get('code')
+    if not code:
+        return jsonify({"error": "Authorization code not provided"}), 400
+
+    # Exchange code for token
+    token_url = "https://github.com/login/oauth/access_token"
+    headers = {
+        "Accept": "application/json"
+    }
+    data = {
+        "client_id": Config.GITHUB_CLIENT_ID,
+        "client_secret": Config.GITHUB_CLIENT_SECRET,
+        "code": code
+    }
+    
+    try:
+        response = requests.post(token_url, headers=headers, data=data)
+        response.raise_for_status()
+        token_info = response.json()
+        
+        access_token = token_info.get("access_token")
+        if not access_token:
+            return jsonify({"error": "Failed to get access token from GitHub"}), 500
+
+        # Here you would typically store the access_token securely
+        # and associate it with a user session or database.
+        # For this example, we'll just return it.
+        logger.info("GitHub authentication successful access_token: {access_token}")
+        return jsonify({"message": "GitHub authentication successful", "access_token": access_token}), 200
+
+    except requests.exceptions.RequestException as e:
+        logger.error(f"Error during GitHub OAuth token exchange: {e}")
+        return jsonify({"error": f"Failed to exchange code for token: {e}"}), 500
+
 
 
 @app.route('/gitlab/push', methods=['POST']) 
@@ -392,7 +448,7 @@ return a / b;
 def get_repo_stats(vector_repo_id: str):
     """Get statistics about a repository's vector store."""
     try:
-        vector_store = WeaviateVectorStore(vector_repo_id)
+        vector_store = WeaviateVectorStore(vector_repo_id, create_if_missing=False)
         stats = vector_store.get_stats()
         
         return jsonify({
@@ -404,6 +460,80 @@ def get_repo_stats(vector_repo_id: str):
     except Exception as e:
         logger.exception("Stats error")
         return jsonify({"error": str(e)}), 500
+    
+@app.route('/vector/delete/<vector_repo_id>', methods=['DELETE'])
+def delete_repository_route(vector_repo_id: str):
+    """Delete all data for a specific repository in the vector database."""
+    try:
+        logger.info(f"Delete repository route hit for vector_repo_id: {vector_repo_id}")
+        
+        # Call the delete_repository function
+        response = delete_repository(vector_repo_id)
+        
+        if response["success"]:
+            return jsonify({
+                "success": True,
+                "message": response["message"]
+            }), 200
+        else:
+            return jsonify({
+                "success": False,
+                "message": response["message"]
+            }), 404
+        
+    except Exception as e:
+        logger.exception(f"Error deleting repository: {vector_repo_id}")
+        return jsonify({"error": str(e)}), 500
+    
+@app.route('/vector/delete-record/<vector_repo_id>', methods=['DELETE'])
+def delete_repository_record_route(vector_repo_id: str):
+    """Deletes the entire Weaviate class for this repo."""
+    try:
+        logger.info(f"Delete repository record route hit for vector_repo_id: {vector_repo_id}")
+
+        response = delete_repository_record(vector_repo_id)
+
+        if response["success"]:
+            return jsonify({
+                "success": True,
+                "message": response["message"]
+            }), 200
+        else:
+            return jsonify({
+                "success": False,
+                "message": response["message"]
+            }), 404
+    except Exception as e:
+        logger.exception(f"Error deleting repository record: {vector_repo_id}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/vector/repositories', methods=['GET'])
+def get_all_repositories_route():
+    """Retrieve all repository IDs currently present in the vector database."""
+    try:
+        logger.info("Get all repositories route hit")
+        
+        # Call the get_all_repositories function
+        response = get_all_repositories()
+        
+        if response["success"]:
+            return jsonify({
+                "success": True,
+                "repositories": response["repositories"],
+                "message": response["message"]
+            }), 200
+        else:
+            return jsonify({
+                "success": False,
+                "message": response["message"],
+                "error": response.get("error", "Unknown error")
+            }), 500
+        
+    except Exception as e:
+        logger.exception("Error fetching all repositories")
+        return jsonify({"error": str(e)}), 500
+
 
 
 if __name__ == '__main__':

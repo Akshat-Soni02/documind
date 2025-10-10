@@ -5,10 +5,13 @@ import uuid
 import json
 from config import Config
 
+import logging
+
+logger = logging.getLogger('DocuMind_Server')
+
 API_URL = Config.ADK_URL
 
 def create_session(app_name: str, user_id: str):
-    logger = logging.getLogger('DocuMind_Server')
 
     """
     Create a new session for the given app and user.
@@ -37,7 +40,7 @@ def create_session(app_name: str, user_id: str):
         raise Exception(f"Network error while creating session: {e}")
     
 
-def run_agent(app_name: str, user_id: str, session_id: str, agent_name: str, input_text: str) -> list[str]:
+def execute_agent(app_name: str, user_id: str, session_id: str, agent_name: str, input_text: json) -> list[str]:
     """
     Run an agent for the given session and user.
 
@@ -51,7 +54,6 @@ def run_agent(app_name: str, user_id: str, session_id: str, agent_name: str, inp
     Returns: 
         list[str]: Output of the agent.
     """
-    logger = logging.getLogger('DocuMind_Server')
 
     url = f"{API_URL}/run"
 
@@ -60,13 +62,12 @@ def run_agent(app_name: str, user_id: str, session_id: str, agent_name: str, inp
         "userId": user_id,
         "sessionId": session_id,
         "newMessage": {
+            "role": "user",
             "parts": [
                 {
-                    "thought": True,
                     "text": input_text
                 }
-            ],
-            "role": "user"
+            ]
         },
         "streaming": False
     }
@@ -79,14 +80,35 @@ def run_agent(app_name: str, user_id: str, session_id: str, agent_name: str, inp
         response = requests.post(url, json=payload, headers=headers)
         if response.status_code == 200:
             response_json = response.json()
-            text = response_json[0]["content"]["parts"][0]["text"]
-            parsed_json = json.loads(text)
-            updates_array = parsed_json.get("updates", [])
+            logger.info(f"Output from agent {agent_name}: {response_json}")
+            result = get_final_output(response_json)
+            logger.info(f"Final output from agent {agent_name}: {result}")
+            data = json.loads(result)
+            diffs = data['diffs']  
             logger.info(f"Agent {agent_name} ran successfully for session {session_id}.")
-            return updates_array
+            return diffs
         else:
             logger.error(f"Failed to run agent {agent_name} for session {session_id}: {response.status_code} - {response.text}")
             raise Exception(f"Failed to run agent: {response.text}")
     except requests.exceptions.RequestException as e:
         logger.error(f"Network error while running agent {agent_name} for session {session_id}: {e}")
         raise Exception(f"Network error while running agent: {e}")
+    
+
+def get_final_output(trace: list):
+    """
+    Extract the final output from the trace.
+
+    Args:
+        trace (list): Trace of the agent's execution.
+    """
+
+    last_item = trace[-1]
+    if "content" in last_item:
+        logger.info(f"Final output of the agent: {last_item['content']['parts'][0]['text']}")
+        return last_item["content"]["parts"][0]["text"]
+    
+    if "errorCode" in last_item:
+        logger.error(f"Agent failed to generate valid output: {last_item['finishReason']}")
+
+    return None

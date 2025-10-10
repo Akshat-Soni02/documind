@@ -1,6 +1,6 @@
 flask
 dotenv
-weaviate-client
+weaviate-client = 3.26.7
 google-generativeai
 requests
 pathlib
@@ -22,3 +22,4 @@ psycopg2-binary
 flask-sqlalchemy
 setuptools
 unidiff
+google-cloud-aiplatform
