@@ -7,7 +7,7 @@ from langchain_core.documents import Document
 from .ast_chunker import ASTChunker
 from .chunking import FixedSizeChunker, SemanticChunker
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger('DocuMind_Server')
 
 class CodebaseLoader:
     """Loads and processes codebase files into vector-ready documents."""
@@ -143,6 +143,8 @@ class CodebaseLoader:
         
         # Load .gitignore patterns
         self._load_gitignore(repo_path)
+
+        logger.info("loaded gitignore, loading code files...")
         
         documents = []
         file_count = 0
@@ -247,25 +249,40 @@ class CodebaseLoader:
             return []
     
     def _chunk_with_ast(self, content: str, filename: str, file_extension: str) -> List[Document]:
-        """Chunk using AST parsing."""
+        """
+        Chunk using AST parsing, with a fallback to fixed-size chunking if no 
+        chunks are produced.
+        """
         try:
             chunks_with_metadata = self.ast_chunker.chunk_with_metadata(
                 content, file_extension, filename
             )
             
+            # --- MODIFICATION START ---
+            # If the AST chunker successfully runs but finds no chunkable nodes,
+            # it will return an empty list. We should handle this case.
+            if not chunks_with_metadata:
+                logger.warning(
+                    f"⚠️ AST chunker returned no chunks for {filename}. "
+                    f"Falling back to fixed-size chunking."
+                )
+                return self._chunk_with_fixed_size(content, filename, file_extension)
+            # --- MODIFICATION END ---
+
             documents = []
             for chunk_data in chunks_with_metadata:
                 doc = Document(
                     page_content=chunk_data['content'],
                     metadata=chunk_data['metadata']
                 )
-                logger.info("printing docs::::")
-                logger.info(doc)
+                # This logging is good for debugging, but you might want to 
+                # change it to logger.debug for production to avoid overly verbose logs.
+                logger.debug(f"Creating Document from chunk: {doc}") 
                 documents.append(doc)
             return documents
             
         except Exception as e:
-            logger.error(f"❌ AST chunking failed for {filename}: {e}")
+            logger.error(f"❌ AST chunking failed for {filename} with an exception: {e}")
             return self._chunk_with_fixed_size(content, filename, file_extension)
     
     def _chunk_with_semantic(self, content: str, filename: str, file_extension: str) -> List[Document]:

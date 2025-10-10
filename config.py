@@ -21,6 +21,9 @@ class Config:
     
     # Weaviate configurations
     WEAVIATE_URL = os.getenv("WEAVIATE_URL", "http://34.47.250.128:8080")
+
+    GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID")
+    GCP_LOCATION = os.getenv("GCP_LOCATION", "asia-south1")
     
     # Gemini configurations
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
