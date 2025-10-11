@@ -2,13 +2,13 @@
 
 **Intelligent Documentation Automation Platform**
 
-DocuMind is a sophisticated AI-powered system that automatically generates, updates, and maintains documentation for software repositories. It integrates seamlessly with GitHub and GitLab to process repository events, trigger specialized AI agents, and dynamically update documentation including README files, API documentation, test cases, and architecture diagrams.
+DocuMind is a sophisticated AI-powered system that automatically generates, updates, and maintains documentation for software repositories. It integrates seamlessly with GitHub and GitLab to process repository events, trigger specialized AI agents, and dynamically update documentation including API documentation, test cases, and architecture diagrams.
 
 ---
 
 ## Key Features
 
-- **Multi-Agent AI System**: Specialized agents for README generation, API documentation, test case creation, and architecture diagrams
+- **Multi-Agent AI System**: Specialized agents for API documentation, test case creation, and architecture diagrams
 - **Real-time Automation**: Automatically processes webhook events from GitHub/GitLab pushes and pull requests
 - **Semantic Code Understanding**: Advanced AST-based code parsing with vector database for intelligent context retrieval
 - **Vector Database Integration**: Local Weaviate instance for secure, private semantic search across codebases
@@ -41,7 +41,6 @@ graph TB
     end
     
     subgraph "AI Agents"
-        README[README Agent]
         API[API Doc Agent]
         TEST[Test Gen Agent]
         ARCH[Architecture Agent]
@@ -66,7 +65,6 @@ graph TB
     WH --> EH
     EH --> DISP
     DISP --> ADK
-    ADK --> README
     ADK --> API
     ADK --> TEST
     ADK --> ARCH
@@ -76,7 +74,6 @@ graph TB
     CS --> AST
     CS --> VDB
     
-    README --> CON
     API --> CON
     TEST --> CON
     ARCH --> CON
@@ -97,7 +94,6 @@ graph TB
 - **Consolidation Engine**: Merges outputs from multiple agents and applies changes
 
 **AI Agents:**
-- **README Agent**: Generates and updates project documentation
 - **API Documentation Agent**: Creates and maintains OpenAPI/Swagger specifications
 - **Test Generation Agent**: Automatically generates test cases for code changes
 - **Architecture Diagram Agent**: Creates Mermaid diagrams showing system architecture
@@ -112,11 +108,6 @@ graph TB
 ## Agents and Tools Description
 
 ### AI Agents
-
-#### **README Agent** (`readme_agent`)
-- **Purpose**: Automatically generates and updates project README files
-- **Input**: Repository file changes, existing documentation
-- **Output**: Updated README with project overview, installation instructions, usage examples
 - **Features**: Context-aware documentation, maintains project history
 
 #### **API Documentation Agent** (`api_doc_agent`)
