@@ -93,6 +93,9 @@ class Dispatcher:
                 'before_content': before_content,
                 'after_content': after_content
             })
+
+        source_branch = self.git_client.get_pr_branch(payload)
+        logger.info(f"Source branch: {source_branch}")
         
         # for file in workflow_input:
         #     logger.info(f"File: {file['filename']}")
@@ -111,17 +114,17 @@ class Dispatcher:
                         # Include all files except YAML or JSON files
                         test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
                         if test_gen_files:
-                            agent_tasks.append(executor.submit(self.run_agent, agent_name, test_gen_files, repo_id, vector_repo_id))
+                            agent_tasks.append(executor.submit(self.run_agent, agent_name, test_gen_files, repo_id, vector_repo_id, source_branch))
                     elif agent_name == AgentsEnum.API_DOC.value:
                         # Include all files except *.test.* files or JSON files
                         api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
                         if api_doc_files:
-                            agent_tasks.append(executor.submit(self.run_agent, agent_name, api_doc_files, repo_id, vector_repo_id))
+                            agent_tasks.append(executor.submit(self.run_agent, agent_name, api_doc_files, repo_id, vector_repo_id, source_branch))
                     elif agent_name == AgentsEnum.CODE_ARCH.value:
                         # Include all files except *.test.* files, YAML files, or JSON files
                         code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
                         if code_arch_files:
-                            agent_tasks.append(executor.submit(self.run_agent, agent_name, code_arch_files, repo_id, vector_repo_id))
+                            agent_tasks.append(executor.submit(self.run_agent, agent_name, code_arch_files, repo_id, vector_repo_id, source_branch))
                     # elif agent_name == AgentsEnum.README.value:
                     #     readme_files = workflow_input # README agent might need all files
                     #     if readme_files:
@@ -141,7 +144,7 @@ class Dispatcher:
         # Consolidate outputs from all agents
         logger.info("Consolidating outputs from all agents")
         logger.info(f"Agent outputs: {agent_outputs}")
-        self.consolidate_outputs(agent_outputs, repo_path, self.repo_config.monitor_branch)
+        self.consolidate_outputs(agent_outputs, repo_path, source_branch)
 
         # # Perform any final actions with the consolidated output
         logger.info(f"Label dispatch completed for repo: {repo_path}.")
@@ -225,7 +228,7 @@ class Dispatcher:
 
 
      # Simulating agent processing
-    def run_agent(self, agent: str, files: list, repo_id: str, vector_repo_id: str) -> tuple[str, list[str]]:
+    def run_agent(self, agent: str, files: list, repo_id: str, vector_repo_id: str, source_branch: str) -> tuple[str, list[str]]:
         """
         Runs a specific agent with the given files and repository information.
         
@@ -240,7 +243,7 @@ class Dispatcher:
             "repo": {
                 "repo_id": repo_id,
                 "vector_repo_id": vector_repo_id,
-                "branch_name": "flowcheck1"
+                "branch_name": source_branch
             },
             "files": files
         }
@@ -253,19 +256,18 @@ class Dispatcher:
         logger.info(f"Agent {agent} completed for session: {session_id}")
 
         logger.info(f"Agent {agent} output: {updates}")
-        return agent, updates
+        return agent, {"status": "success", "updates": updates}
 
 
-    def consolidate_outputs(self, agent_outputs: dict, repo_path: str, monitor_branch: str):
+    def consolidate_outputs(self, agent_outputs: dict, repo_path: str, source_branch: str):
         """
         Processes unified diff outputs from multiple agents and commits the applied changes.
 
         Args:
             agent_outputs: Dictionary containing outputs from agents (TEST_GEN, API_DOC, README, etc.)
             repo_path: The full path to the repository (e.g., 'owner/repo').
-            monitor_branch: The branch to which changes should be committed.
+            source_branch: The branch to which changes should be committed.
         """
-        modified_files = []
         all_diffs = []
 
         logger.info("\n Starting diff processing...\n")
@@ -286,37 +288,40 @@ class Dispatcher:
 
             for update in agent_updates:
                 # --- Handle Swagger or OpenAPI diffs
-                if agent_name == AgentsEnum.API_DOC.value and update.get("output_mode") == "diff" and update.get("content"):
-                    all_diffs.append(update["content"])
-                    logger.info(f"Collected API_DOC diff for {update.get('filename', 'unknown file')}.")
+                if agent_name == AgentsEnum.API_DOC.value:
+                    all_diffs.append(update)
+                    logger.info(f"----Collected API_DOC diff----")
 
                 # --- Handle test generation diffs
-                elif agent_name == AgentsEnum.TEST_GEN.value and update.get("diff"):
-                    all_diffs.append(update["diff"])
-                    logger.info(f"Collected TEST_GEN diff for {update.get('filename', 'unknown file')}.")
+                elif agent_name == AgentsEnum.TEST_GEN.value:
+                    all_diffs.append(update)
+                    logger.info(f"----Collected TEST_GEN diff----")
 
                 # --- Handle README or documentation diffs
-                elif agent_name == AgentsEnum.README.value and update.get("diff"):
-                    all_diffs.append(update["diff"])
-                    logger.info(f"Collected README diff for {update.get('filename', 'unknown file')}.")
+                elif agent_name == AgentsEnum.CODE_ARCH.value:
+                    all_diffs.append(update)
+                    logger.info(f"----Collected CODE_ARCH diff----")
 
-            # --- Other agents might not produce diffs (e.g., CODE_ARCH)
-            else:
-                logger.info(f"No diff output detected for {agent_name}.")
-                continue
+                # --- Other agents might not produce diffs (e.g., CODE_ARCH)
+                else:
+                    logger.info(f"No diff output detected for {agent_name}.")
+                    continue
 
             # --- Apply each diff to corresponding files
-        grouped = group_diffs_by_file(diffs)
+        grouped = group_diffs_by_file(all_diffs)
 
         # --- Process all diffs using process_llm_diffs
         applied_files = []
+        logger.info(f"grouped diffs size: {len(grouped)}")
         for file_path_str, file_diffs in grouped.items():
             file_path = Path(file_path_str)
+            logger.info(f"Processing file from grouped items: {file_path_str}")
             
             # Create file if it doesn't exist locally
             if not file_path.exists():
-                content = self.git_client.get_file_or_dir_content(repo_path, file_path,monitor_branch);
-                content = "print('Hello')\n"  # Dummy content for example
+                content = self.git_client.get_file_or_dir_content(repo_path, file_path, source_branch);
+                if not content:
+                    content = ""
                 file_path.parent.mkdir(parents=True, exist_ok=True)
                 with open(file_path, "w") as f:
                     f.write(content)
@@ -325,6 +330,9 @@ class Dispatcher:
             
 
             # 2. Process each diff using process_llm_diffs
+            logger.info(f"Processing {len(file_diffs)} diffs for file: {file_path_str}")
+            logger.info(f"File diffs: {file_diffs}")
+
             for diff in file_diffs:
                 try:
                     success = process_llm_diffs(diff)
@@ -348,7 +356,7 @@ class Dispatcher:
                         file_content = f.read()
 
                     changes.append({
-                        'file_path': file_path_str,
+                        'file_path': clean_git_path(file_path_str),
                         'content': file_content,
                         'action': 'update'  # Since we're applying patches to existing files
                         # TODO: Handle 'create' and 'delete' actions based on diff analysis
@@ -357,11 +365,32 @@ class Dispatcher:
                     logger.error(f"Error reading file {file_path_str} for commit: {e}")
                     continue
             
-            success = self.git_client.push_commit(repo_path, monitor_branch, "Applied LLM-generated patch", changes)
+            logger.info(f"Changes to commit: {changes}, now committing...")
+
+            success = self.git_client.push_commit(repo_path, source_branch, "Applied LLM-generated patch", changes)
+
+            logger.info(f"successfully committed: {success} to remote")
+
             if success:
                 logger.info(f"\nCommitted {len(changes)} files to repository.")
             else:
                 logger.info(f"\nFailed to commit {len(changes)} files to repository.") 
         else:
             logger.info("\nNo file changes detected — nothing to commit.")
+
+
+def clean_git_path(path: str) -> str:
+    """
+    Normalize a file path for GitHub commits:
+    - Removes leading './' or redundant slashes
+    - Keeps nested directories intact
+    - Converts Windows backslashes to forward slashes
+    """
+    # Convert to Path object to normalize
+    p = Path(path)
+    
+    # Make relative path and remove leading '.' if present
+    clean_path = p.as_posix().lstrip("./")
+    
+    return clean_path
         

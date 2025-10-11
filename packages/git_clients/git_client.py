@@ -31,6 +31,13 @@ class GitClient(ABC):
         pass
 
     @abstractmethod
+    def get_pr_branch(self, payload) -> str:
+        """
+        gets pr branch from payload
+        """
+        pass
+
+    @abstractmethod
     def _parse_repo_path(self, repo_path: str) -> tuple:
         """Parse repo_path into owner and repo name."""
         pass

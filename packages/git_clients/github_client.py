@@ -72,6 +72,10 @@ class GitHubClient(GitClient):
         """Get repo path from payload"""
         return payload.get("repository", {}).get("full_name")
     
+    def get_pr_branch(self, payload):
+        """Get pull request branch"""
+        return payload.get("pull_request", {}).get("head", {}).get("ref")
+    
     def clone_repo(self, git_url: str, vector_repo_id: str):
         """Clone repository and return repo_id and whether it was already cloned."""
 
@@ -98,31 +102,38 @@ class GitHubClient(GitClient):
     
     def get_file_or_dir_content(self, repo_path: str, path: str, ref: str) -> str | list:
         """Fetch file/dir content from GitHub."""
-        owner, repo = self._parse_repo_path(repo_path)
-        url = f"{self.api_base_url}/repos/{owner}/{repo}/contents/{path}"
-        params = {'ref': ref}
-        
-        response = self._make_request("GET", url, params=params)
-        if response.status_code == 404:
-            raise GitHubClientError(
-                f"file '{path}' not found in '{repo_path}' at ref '{ref}'"
-            )
-        response.raise_for_status()
-        
-        file_data = response.json()
-        if isinstance(file_data, list):
-            dir_content = []
+        try:
+            owner, repo = self._parse_repo_path(repo_path)
+            url = f"{self.api_base_url}/repos/{owner}/{repo}/contents/{path}"
+            params = {'ref': ref}
+            
+            response = self._make_request("GET", url, params=params)
+            if response.status_code == 404:
+                logger.warning(f"file '{path}' not found in '{repo_path}' at ref '{ref}'")
+                return None
+                
+            response.raise_for_status()
+            
+            file_data = response.json()
+            if isinstance(file_data, list):
+                dir_content = []
 
-            for item in file_data:
-                dir_content.append({
-                    'name': item['name'],
-                    'type': item['type'],
-                    'path': item['path']
-                })
-            return dir_content
-        
-        content = base64.b64decode(file_data['content']).decode('utf-8')
-        return content
+                for item in file_data:
+                    dir_content.append({
+                        'name': item['name'],
+                        'type': item['type'],
+                        'path': item['path']
+                    })
+                return dir_content
+            
+            content = base64.b64decode(file_data['content']).decode('utf-8')
+            return content
+        except GitHubClientError:
+            logger.error(f"failed to fetch file/dir content for path '{path}' in repo '{repo_path}' at ref '{ref}'")
+            return None
+        except Exception as e:
+            logger.error(f"An unexpected error occurred while fetching file/dir content for path '{path}': {e}")
+            return None
     
     def get_tree(self, repo_path: str, ref: str) -> List[str]:
         """
@@ -251,26 +262,37 @@ class GitHubClient(GitClient):
         This uses the low-level Git API for atomic commits.
         """
         owner, repo = self._parse_repo_path(repo_path)
+
+        logger.info(f"Pushing commit....")
         
         # Get current branch reference - note: using /git/ref/ for GET
         ref_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/ref/heads/{branch}"
         ref_response = self._make_request("GET", ref_url)
         ref_response.raise_for_status()
         current_commit_sha = ref_response.json()['object']['sha']
+
+        logger.info(f"Current commit SHA: {current_commit_sha}, pushing commit")
         
         # Get current commit to get tree
         commit_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/commits/{current_commit_sha}"
         commit_response = self._make_request("GET", commit_url)
         commit_response.raise_for_status()
         base_tree_sha = commit_response.json()['tree']['sha']
+
+        logger.info(f"Base tree SHA: {base_tree_sha}, pushing commit")
+
+        logger.info(f"{len(changes)} changes to push, pushing commit")
         
         # Create blobs for each file change
         tree_items = []
         for change in changes:
             action = change.get('action', 'create')
             file_path = change['file_path']
+
+            logger.info(f"pushing commit for {file_path}")
             
             if action == 'delete':
+                logger.info(f"deleting {file_path} for push commit")
                 tree_items.append({
                     'path': file_path,
                     'mode': '100644',
@@ -284,9 +306,14 @@ class GitHubClient(GitClient):
                     'content': content,
                     'encoding': 'utf-8'
                 }
+
+                logger.info(f"creating blob for {file_path}")
+
                 blob_response = self._make_request("POST", blob_url, json=blob_payload)
                 blob_response.raise_for_status()
                 blob_sha = blob_response.json()['sha']
+
+                logger.info(f"blob created for {file_path}")
                 
                 tree_items.append({
                     'path': file_path,
@@ -301,9 +328,14 @@ class GitHubClient(GitClient):
             'base_tree': base_tree_sha,
             'tree': tree_items
         }
+
+        logger.info(f"creating new tree for push commit")
+
         tree_response = self._make_request("POST", tree_url, json=tree_payload)
         tree_response.raise_for_status()
         new_tree_sha = tree_response.json()['sha']
+
+        logger.info(f"new tree created for push commit")
         
         # Create new commit
         commit_create_url = f"{self.api_base_url}/repos/{owner}/{repo}/git/commits"
@@ -312,6 +344,9 @@ class GitHubClient(GitClient):
             'tree': new_tree_sha,
             'parents': [current_commit_sha]
         }
+
+        logger.info(f"creating new commit payload for push commit")
+
         commit_create_response = self._make_request("POST", commit_create_url, json=commit_payload)
         commit_create_response.raise_for_status()
         new_commit_sha = commit_create_response.json()['sha']
@@ -322,6 +357,9 @@ class GitHubClient(GitClient):
             'sha': new_commit_sha,
             'force': False
         }
+
+        logger.info(f"updating branch reference for push commit")
+
         ref_update_response = self._make_request("PATCH", ref_update_url, json=ref_update_payload)
         ref_update_response.raise_for_status()
         
