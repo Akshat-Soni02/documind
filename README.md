@@ -1,4 +1,4 @@
-# DocuMind 🤖📚
+# DocuMind
 
 **Intelligent Documentation Automation Platform**
 
@@ -6,24 +6,24 @@ DocuMind is a sophisticated AI-powered system that automatically generates, upda
 
 ---
 
-## ✨ Key Features
+## Key Features
 
-- **🤖 Multi-Agent AI System**: Specialized agents for README generation, API documentation, test case creation, and architecture diagrams
-- **🔄 Real-time Automation**: Automatically processes webhook events from GitHub/GitLab pushes and pull requests
-- **🧠 Semantic Code Understanding**: Advanced AST-based code parsing with vector database for intelligent context retrieval
-- **📊 Vector Database Integration**: Local Weaviate instance for secure, private semantic search across codebases
-- **🔧 Multi-Platform Support**: Native integration with both GitHub and GitLab APIs
-- **⚡ Event-Driven Architecture**: Pub/Sub messaging with Google Cloud Functions for scalable processing
-- **🎯 Configurable Workflows**: Repository-specific configuration via `documind.yml` files
-- **🔒 Secure Token Management**: OAuth integration with secure token storage and management
-- **📈 Intelligent Diff Processing**: Advanced patch application with conflict resolution
-- **🌐 RESTful API**: Comprehensive API for agent interactions and repository management
-- **🔍 Advanced Code Parsing**: Tree-sitter based AST parsing for 15+ programming languages
-- **☁️ Cloud-Native**: Google Cloud Functions with Pub/Sub for scalable webhook processing
+- **Multi-Agent AI System**: Specialized agents for README generation, API documentation, test case creation, and architecture diagrams
+- **Real-time Automation**: Automatically processes webhook events from GitHub/GitLab pushes and pull requests
+- **Semantic Code Understanding**: Advanced AST-based code parsing with vector database for intelligent context retrieval
+- **Vector Database Integration**: Local Weaviate instance for secure, private semantic search across codebases
+- **Multi-Platform Support**: Native integration with both GitHub and GitLab APIs
+- **Event-Driven Architecture**: Pub/Sub messaging with Google Cloud Functions for scalable processing
+- **Configurable Workflows**: Repository-specific configuration via `documind.yml` files
+- **Secure Token Management**: OAuth integration with secure token storage and management
+- **Intelligent Diff Processing**: Advanced patch application with conflict resolution
+- **RESTful API**: Comprehensive API for agent interactions and repository management
+- **Advanced Code Parsing**: Tree-sitter based AST parsing for 15+ programming languages
+- **Cloud-Native**: Google Cloud Functions with Pub/Sub for scalable webhook processing
 
 ---
 
-## ⚙️ Architecture Overview
+## Architecture Overview
 
 ```mermaid
 graph TB
@@ -90,28 +90,28 @@ graph TB
 
 ### System Components
 
-**🔧 Core Services:**
+**Core Services:**
 - **Event Handler**: Processes incoming webhook events and validates repository configurations
 - **Dispatcher**: Orchestrates agent execution based on repository settings and file changes
 - **Agent Development Kit (ADK)**: Manages AI agent sessions and execution
 - **Consolidation Engine**: Merges outputs from multiple agents and applies changes
 
-**🤖 AI Agents:**
+**AI Agents:**
 - **README Agent**: Generates and updates project documentation
 - **API Documentation Agent**: Creates and maintains OpenAPI/Swagger specifications
 - **Test Generation Agent**: Automatically generates test cases for code changes
 - **Architecture Diagram Agent**: Creates Mermaid diagrams showing system architecture
 
-**🗄️ Data Management:**
+**Data Management:**
 - **Weaviate Vector Database**: Stores code embeddings for semantic search
 - **PostgreSQL**: Manages user accounts, repository configurations, and tokens
 - **File System**: Local repository clones for processing
 
 ---
 
-## 🧠 Agents and Tools Description
+## Agents and Tools Description
 
-### 🤖 AI Agents
+### AI Agents
 
 #### **README Agent** (`readme_agent`)
 - **Purpose**: Automatically generates and updates project README files
@@ -137,7 +137,7 @@ graph TB
 - **Output**: Mermaid diagrams showing system architecture
 - **Features**: Automatic component detection, relationship mapping
 
-### 🛠️ Core Tools
+### Core Tools
 
 #### **Semantic Search Tool**
 - **Technology**: Weaviate vector database with Vertex AI embeddings
@@ -164,21 +164,21 @@ graph TB
 
 ---
 
-## 🧰 Tech Stack
+## Tech Stack
 
-- **🧑‍💻 Backend**: Python 3.9+ with Flask framework
-- **🤖 AI/ML**: Google Vertex AI, Gemini API, LangChain
-- **🗄️ Vector Database**: Weaviate (local instance)
-- **📊 Relational Database**: PostgreSQL with SQLAlchemy ORM
-- **☁️ Cloud Infrastructure**: Google Cloud Functions, Pub/Sub messaging
-- **🔧 Code Processing**: Tree-sitter parsers for 15+ languages
-- **📡 API Integration**: GitHub API v4, GitLab API v4
-- **🐳 Containerization**: Docker with multi-stage builds
-- **📝 Documentation**: Auto-generated OpenAPI specifications
+- **Backend**: Python 3.9+ with Flask framework
+- **AI/ML**: Google Vertex AI, Gemini API, LangChain
+- **Vector Database**: Weaviate (local instance)
+- **Relational Database**: PostgreSQL with SQLAlchemy ORM
+- **Cloud Infrastructure**: Google Cloud Functions, Pub/Sub messaging
+- **Code Processing**: Tree-sitter parsers for 15+ languages
+- ** API Integration**: GitHub API v4, GitLab API v4
+- ** Containerization**: Docker with multi-stage builds
+- ** Documentation**: Auto-generated OpenAPI specifications
 
 ---
 
-## 🚀 Workflow
+## Workflow
 
 ### 1. **Repository Setup**
 ```yaml
@@ -241,7 +241,7 @@ sequenceDiagram
 
 ---
 
-## ⚙️ Configuration
+## Configuration
 
 ### Environment Variables
 
@@ -303,7 +303,7 @@ features:
 
 ---
 
-## 🧩 Setup and Installation
+## Setup and Installation
 
 ### Prerequisites
 
@@ -361,7 +361,7 @@ docker run -p 8082:8082 --env-file .env documind
 
 ---
 
-## 🧪 Testing
+## Testing
 
 DocuMind includes comprehensive testing capabilities:
 
@@ -387,7 +387,7 @@ python -m pytest --cov=packages tests/
 
 ---
 
-## 📘 API Documentation
+## API Documentation
 
 DocuMind provides a comprehensive REST API for all operations:
 
@@ -442,7 +442,7 @@ Visit `/docs` when running the server to access the complete OpenAPI specificati
 
 ---
 
-## 🧩 Architecture Diagram
+## Architecture Diagram
 
 The system architecture is automatically documented and updated by the Architecture Diagram Agent. The current architecture diagram can be found at `/docs/architecture.mmd` and shows:
 
@@ -453,7 +453,7 @@ The system architecture is automatically documented and updated by the Architect
 
 ---
 
-## 🧍‍♂️ User Flow
+## User Flow
 
 ### Developer Experience
 
@@ -488,7 +488,7 @@ The system architecture is automatically documented and updated by the Architect
 
 ---
 
-## 🔐 Security & Privacy
+## Security & Privacy
 
 ### Data Protection
 - **Local Vector Database**: All code embeddings stored locally in Weaviate
@@ -508,7 +508,7 @@ The system architecture is automatically documented and updated by the Architect
 
 ---
 
-## 🧰 Folder Structure
+## Folder Structure
 
 ```
 DocuMind/
@@ -540,17 +540,17 @@ DocuMind/
 
 ---
 
-## 🧩 Future Enhancements
+## Future Enhancements
 
 ### Planned Features
-- **🌐 Multi-Language Support**: Extended language support for documentation generation
-- **📊 Analytics Dashboard**: Repository documentation metrics and insights
-- **🔄 CI/CD Integration**: Native GitHub Actions and GitLab CI support
-- **🎨 Custom Templates**: Repository-specific documentation templates
-- **📱 Mobile Documentation**: Responsive documentation generation
-- **🔍 Advanced Search**: Enhanced semantic search with filtering
-- **🤝 Collaboration Features**: Team-based documentation workflows
-- **📈 Performance Monitoring**: Agent execution metrics and optimization
+- **Multi-Language Support**: Extended language support for documentation generation
+- **Analytics Dashboard**: Repository documentation metrics and insights
+- **CI/CD Integration**: Native GitHub Actions and GitLab CI support
+- ** Custom Templates**: Repository-specific documentation templates
+- ** Mobile Documentation**: Responsive documentation generation
+- **Advanced Search**: Enhanced semantic search with filtering
+- **Collaboration Features**: Team-based documentation workflows
+- **Performance Monitoring**: Agent execution metrics and optimization
 
 <!-- ### Roadmap
 - **Q1 2024**: Enhanced agent collaboration and conflict resolution
@@ -560,7 +560,7 @@ DocuMind/
 
 ---
 
-## 🧑‍💼 Contributing
+## Contributing
 
 We welcome contributions to DocuMind! Here's how to get started:
 
@@ -589,19 +589,19 @@ We welcome contributions to DocuMind! Here's how to get started:
 
 ---
 
-## 🪪 License
+## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ---
 <!-- 
-## 📅 Last Updated
+## Last Updated
 
 > **This README was auto-generated by Cursor AI on December 19, 2024** based on the current repository state and comprehensive codebase analysis.
 
 --- -->
 
-<!-- ## 🤝 Support
+<!-- ## Support
 
 - **Documentation**: Visit `/docs` when running the server
 - **Issues**: Report bugs and feature requests on GitHub Issues
@@ -610,6 +610,6 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 <!-- --- -->
 
-**Built with ❤️ by the Aivolve Team**
+**Built by the Aivolve Team**
 
 *DocuMind - Making documentation effortless through intelligent automation*
