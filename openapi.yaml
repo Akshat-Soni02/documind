@@ -1,0 +1,978 @@
+info:
+  title: Auto PR Bot API
+  version: 1.0.0
+  description: API documentation for the Auto PR Bot, including GitHub webhooks, user management, and string utility services.
+servers:
+  - url: http://localhost:3000
+    description: Local Development Server
+
+tags:
+  - name: GitHub Webhooks
+    description: Endpoints for handling GitHub webhook events.
+  - name: User Management
+    description: API for managing user resources (CRUD operations).
+  - name: String Utilities
+    description: API for various string manipulation utilities.
+  - name: Health Checks
+    description: Endpoints for checking service health.
+
+paths:
+  /:
+    get:
+      tags:
+        - Health Checks
+      summary: Health Check
+      description: Returns a simple message to indicate the server is running.
+      responses:
+        '200':
+          description: Server is running
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: Auto PR Bot is running!
+        '500':
+          description: Internal server error
+
+  /api/github/webhooks:
+    post:
+      tags:
+        - GitHub Webhooks
+      summary: GitHub Webhook Listener
+      description: Receives and processes GitHub webhook events (e.g., push, create branch).
+      requestBody:
+        description: GitHub webhook payload (content varies by event type)
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: A generic object to represent any GitHub webhook payload. Specific schema would depend on the event type (e.g., 'push', 'create').
+              # Example structure for a push event, for illustration
+              example:
+                ref: refs/heads/feature-branch
+                before: 0000000000000000000000000000000000000000
+                after: a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0
+                repository:
+                  id: 123456
+                  node_id: MDEwOlJlcG9zaXRvcnkxMjM0NTY=
+                  name: my-repo
+                  full_name: octocat/my-repo
+                  owner:
+                    login: octocat
+      responses:
+        '200':
+          description: Webhook received and processed (may not return explicit body)
+        '500':
+          description: Internal server error during webhook processing
+
+  /api/users:
+    post:
+      tags:
+        - User Management
+      summary: Create a new user
+      description: Creates a new user with the provided details. Email must be unique.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: User created successfully
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Validation failed or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+    get:
+      tags:
+        - User Management
+      summary: Get all users
+      description: Retrieves a paginated and sortable list of all users.
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+          description: Page number for pagination.
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+          description: Number of users per page.
+        - in: query
+          name: sort
+          schema:
+            type: string
+            default: id
+            enum: [id, name, email, age, role, createdAt, updatedAt]
+          description: Field to sort by.
+        - in: query
+          name: order
+          schema:
+            type: string
+            default: asc
+            enum: [asc, desc]
+          description: Sort order (ascending or descending).
+      responses:
+        '200':
+          description: List of users retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+                  pagination:
+                    type: object
+                    properties:
+                      page:
+                        type: integer
+                        example: 1
+                      limit:
+                        type: integer
+                        example: 10
+                      total:
+                        type: integer
+                        example: 20
+                      pages:
+                        type: integer
+                        example: 2
+        '500':
+          description: Internal server error
+
+  /api/users/search:
+    get:
+      tags:
+        - User Management
+      summary: Search users
+      description: Searches for users by name or email.
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+          required: true
+          description: Search term for name or email.
+      responses:
+        '200':
+          description: Users matching the search query
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+                  count:
+                    type: integer
+                    example: 1
+                  query:
+                    type: string
+                    example: "john"
+        '400':
+          description: Search query parameter 'q' is missing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+
+  /api/users/{id}:
+    get:
+      tags:
+        - User Management
+      summary: Get user by ID
+      description: Retrieves a single user by their unique ID.
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: integer
+            format: int64
+          required: true
+          description: Numeric ID of the user to retrieve.
+      responses:
+        '200':
+          description: User found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Invalid user ID provided
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+    put:
+      tags:
+        - User Management
+      summary: Update a user (full replacement)
+      description: Updates an existing user identified by ID. All fields in the request body will replace the existing user's data.
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: integer
+            format: int64
+          required: true
+          description: Numeric ID of the user to update.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest' # Reusing schema as it requires all fields for full update
+      responses:
+        '200':
+          description: User updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: User updated successfully
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Validation failed or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+    patch:
+      tags:
+        - User Management
+      summary: Partially update a user
+      description: Partially updates an existing user identified by ID. Only the fields provided in the request body will be updated.
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: integer
+            format: int64
+          required: true
+          description: Numeric ID of the user to partially update.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPartialUpdateRequest'
+      responses:
+        '200':
+          description: User updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: User updated successfully
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Validation failed or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+    delete:
+      tags:
+        - User Management
+      summary: Delete a user
+      description: Deletes a user by their unique ID.
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: integer
+            format: int64
+          required: true
+          description: Numeric ID of the user to delete.
+      responses:
+        '200':
+          description: User deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: User deleted successfully
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Invalid user ID provided
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+
+  /api/users/health:
+    get:
+      tags:
+        - Health Checks
+        - User Management
+      summary: User API Health Check
+      description: Checks the health and available endpoints of the User Management API.
+      responses:
+        '200':
+          description: User API is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  status:
+                    type: string
+                    example: healthy
+                  message:
+                    type: string
+                    example: User API is running
+                  timestamp:
+                    type: string
+                    format: date-time
+                    example: "2023-10-27T10:00:00.000Z"
+                  availableEndpoints:
+                    type: array
+                    items:
+                      type: string
+        '500':
+          description: Internal server error
+
+  /api/string/reverse:
+    post:
+      tags:
+        - String Utilities
+      summary: Reverse a string
+      description: Reverses the input string.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StringInput'
+      responses:
+        '200':
+          description: String reversed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  original:
+                    type: string
+                    example: "hello"
+                  reversed:
+                    type: string
+                    example: "olleh"
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StringErrorResponse'
+        '500':
+          description: Internal server error
+
+  /api/string/capitalize:
+    post:
+      tags:
+        - String Utilities
+      summary: Capitalize a string
+      description: Capitalizes the first letter of the input string.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StringInput'
+      responses:
+        '200':
+          description: String capitalized successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+info:
+  title: Auto PR Bot API
+  version: 1.0.0
+  description: API documentation for the Auto PR Bot, including GitHub webhooks, user management, and string utility services.
+servers:
+  - url: http://localhost:3000
+    description: Local Development Server
+
+tags:
+  - name: GitHub Webhooks
+    description: Endpoints for handling GitHub webhook events.
+  - name: User Management
+    description: API for managing user resources (CRUD operations).
+  - name: String Utilities
+    description: API for various string manipulation utilities.
+  - name: Health Checks
+    description: Endpoints for checking service health.
+
+paths:
+  /:
+    get:
+      tags:
+        - Health Checks
+      summary: Health Check
+      description: Returns a simple message to indicate the server is running.
+      responses:
+        '200':
+          description: Server is running
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: Auto PR Bot is running!
+        '500':
+          description: Internal server error
+
+  /api/github/webhooks:
+    post:
+      tags:
+        - GitHub Webhooks
+      summary: GitHub Webhook Listener
+      description: Receives and processes GitHub webhook events (e.g., push, create branch).
+      requestBody:
+        description: GitHub webhook payload (content varies by event type)
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: A generic object to represent any GitHub webhook payload. Specific schema would depend on the event type (e.g., 'push', 'create').
+              # Example structure for a push event, for illustration
+              example:
+                ref: refs/heads/feature-branch
+                before: 0000000000000000000000000000000000000000
+                after: a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0
+                repository:
+                  id: 123456
+                  node_id: MDEwOlJlcG9zaXRvcnkxMjM0NTY=
+                  name: my-repo
+                  full_name: octocat/my-repo
+                  owner:
+                    login: octocat
+      responses:
+        '200':
+          description: Webhook received and processed (may not return explicit body)
+        '500':
+          description: Internal server error during webhook processing
+
+  /api/users:
+    post:
+      tags:
+        - User Management
+      summary: Create a new user
+      description: Creates a new user with the provided details. Email must be unique.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: User created successfully
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Validation failed or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+    get:
+      tags:
+        - User Management
+      summary: Get all users
+      description: Retrieves a paginated and sortable list of all users.
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+          description: Page number for pagination.
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+          description: Number of users per page.
+        - in: query
+          name: sort
+          schema:
+            type: string
+            default: id
+            enum: [id, name, email, age, role, createdAt, updatedAt]
+          description: Field to sort by.
+        - in: query
+          name: order
+          schema:
+            type: string
+            default: asc
+            enum: [asc, desc]
+          description: Sort order (ascending or descending).
+      responses:
+        '200':
+          description: List of users retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+                  pagination:
+                    type: object
+                    properties:
+                      page:
+                        type: integer
+                        example: 1
+                      limit:
+                        type: integer
+                        example: 10
+                      total:
+                        type: integer
+                        example: 20
+                      pages:
+                        type: integer
+                        example: 2
+        '500':
+          description: Internal server error
+
+  /api/users/search:
+    get:
+      tags:
+        - User Management
+      summary: Search users
+      description: Searches for users by name or email.
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+          required: true
+          description: Search term for name or email.
+      responses:
+        '200':
+          description: Users matching the search query
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+                  count:
+                    type: integer
+                    example: 1
+                  query:
+                    type: string
+                    example: "john"
+        '400':
+          description: Search query parameter 'q' is missing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+
+  /api/users/{id}:
+    get:
+      tags:
+        - User Management
+      summary: Get user by ID
+      description: Retrieves a single user by their unique ID.
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: integer
+            format: int64
+          required: true
+          description: Numeric ID of the user to retrieve.
+      responses:
+        '200':
+          description: User found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Invalid user ID provided
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+    put:
+      tags:
+        - User Management
+      summary: Update a user (full replacement)
+      description: Updates an existing user identified by ID. All fields in the request body will replace the existing user's data.
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: integer
+            format: int64
+          required: true
+          description: Numeric ID of the user to update.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest' # Reusing schema as it requires all fields for full update
+      responses:
+        '200':
+          description: User updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: User updated successfully
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Validation failed or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+    patch:
+      tags:
+        - User Management
+      summary: Partially update a user
+      description: Partially updates an existing user identified by ID. Only the fields provided in the request body will be updated.
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: integer
+            format: int64
+          required: true
+          description: Numeric ID of the user to partially update.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPartialUpdateRequest'
+      responses:
+        '200':
+          description: User updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: User updated successfully
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Validation failed or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+    delete:
+      tags:
+        - User Management
+      summary: Delete a user
+      description: Deletes a user by their unique ID.
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: integer
+            format: int64
+          required: true
+          description: Numeric ID of the user to delete.
+      responses:
+        '200':
+          description: User deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: User deleted successfully
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Invalid user ID provided
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+
+  /api/users/health:
+    get:
+      tags:
+        - Health Checks
+        - User Management
+      summary: User API Health Check
+      description: Checks the health and available endpoints of the User Management API.
+      responses:
+        '200':
+          description: User API is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  status:
+                    type: string
+                    example: healthy
+                  message:
+                    type: string
+                    example: User API is running
+                  timestamp:
+                    type: string
+                    format: date-time
+                    example: "2023-10-27T10:00:00.000Z"
+                  availableEndpoints:
+                    type: array
+                    items:
+                      type: string
+        '500':
+          description: Internal server error
+
+  /api/string/reverse:
+    post:
+      tags:
+        - String Utilities
+      summary: Reverse a string
+      description: Reverses the input string.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StringInput'
+      responses:
+        '200':
+          description: String reversed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  original:
+                    type: string
+                    example: "hello"
+                  reversed:
+                    type: string
+                    example: "olleh"
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StringErrorResponse'
+        '500':
+          description: Internal server error
+
+  /api/string/capitalize:
+    post:
+      tags:
+        - String Utilities
+      summary: Capitalize a string
+      description: Capitalizes the first letter of the input string.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StringInput'
+      responses:
+        '200':
+          description: String capitalized successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+openapi: 3.0.0
+openapi: 3.0.0

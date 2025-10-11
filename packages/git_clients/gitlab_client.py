@@ -82,7 +82,10 @@ class GitLabClient(GitClient):
     def get_repo_path(self, payload):
         """Get repo path from payload"""
         return payload.get("project", {}).get("path_with_namespace")
-
+    
+    def get_pr_branch(self, payload):
+        """Get pull request branch"""
+        return payload.get("object_attributes", {}).get("source_branch")
     
     def clone_repo(self, git_url: str, vector_repo_id: str):
         """Clone repository and return repo_id and whether it was already cloned."""

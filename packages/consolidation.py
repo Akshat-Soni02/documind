@@ -1,30 +1,48 @@
+import logging
 from collections import defaultdict
 from typing import List, Dict
 from unidiff import PatchSet
 from pathlib import Path
 
+logger = logging.getLogger('DocuMind_Server')
 
 def group_diffs_by_file(diffs: List[str]) -> Dict[str, List[str]]:
     """
     Group diffs by file path.
     Each diff is assumed to start with ---/+++ lines (unified diff format).
     """
+    logger.info(f"Grouping {len(diffs)} diffs by file...")
     grouped = defaultdict(list)
-    current_file = None
     
-    for diff in diffs:
+    for i, diff in enumerate(diffs):
         lines = diff.splitlines()
+        file_found = False
         for line in lines:
             if line.startswith("+++ "):
-                current_file = line.replace("+++ b/", "").strip()
-                grouped[current_file].append(diff)
-                break
-    
+                # The file path is typically after '+++ b/'
+                # if ' b/' in line:
+                #     current_file = line.split(' b/', 1)[-1].strip()
+                # else:
+                #     # Fallback for '+++ filename'
+                current_file = line.split(' ', 1)[-1].strip()
+
+                if current_file:
+                    grouped[current_file].append(diff)
+                    logger.info(f"  - Diff #{i+1} assigned to file: {current_file}")
+                    file_found = True
+                    break
+        
+        if not file_found:
+            logger.warning(f"  - Could not determine file for diff #{i+1}. The diff did not contain a valid '+++ ' line.")
+
+    logger.info(f"Finished grouping diffs. Found {len(grouped)} unique files.")
     return grouped
 
 def sanitize_diff(diff_text: str) -> str:
     """Remove problematic lines from the diff."""
     clean_lines = []
+
+    logger.info(f"Sanitizing diff...")
     for line in diff_text.splitlines():
         if not line.startswith("\\ No newline at end of file"):
             clean_lines.append(line)
@@ -95,14 +113,29 @@ def process_llm_diffs(diff_text: str):
     Apply LLM-generated diff safely.
     Returns True if any changes applied, False otherwise.
     """
+
+    logger.info(f"Processing LLM-generated diff...")
+
     diff_text = sanitize_diff(diff_text)
     patch = PatchSet(diff_text.splitlines())
+
+    logger.info(f"Generated patch set: {patch}")
 
     applied_files = []
     rejected_info = {}
 
+    logger.info(f"Patch: {patch}")
+
     for patched_file in patch:
+        logger.info(f"Processing file: {patched_file.path}")
+        logger.info(f"Patched file: {patched_file}")
+        # file_path = Path(patched_file.path)
+
         file_path = Path(patched_file.path)
+        if file_path.parts[0] in ("a", "b"):
+            file_path = Path(*file_path.parts[1:])
+
+        # file_path.parent.mkdir(parents=True, exist_ok=True)
         print(f"\nProcessing file: {file_path}")
 
         # Read and normalize file
