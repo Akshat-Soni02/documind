@@ -552,11 +552,11 @@ DocuMind/
 - **🤝 Collaboration Features**: Team-based documentation workflows
 - **📈 Performance Monitoring**: Agent execution metrics and optimization
 
-### Roadmap
+<!-- ### Roadmap
 - **Q1 2024**: Enhanced agent collaboration and conflict resolution
 - **Q2 2024**: Real-time documentation preview and validation
 - **Q3 2024**: Multi-repository documentation aggregation
-- **Q4 2024**: Advanced AI model integration and customization
+- **Q4 2024**: Advanced AI model integration and customization -->
 
 ---
 
@@ -601,12 +601,12 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 --- -->
 
-## 🤝 Support
+<!-- ## 🤝 Support
 
 - **Documentation**: Visit `/docs` when running the server
 - **Issues**: Report bugs and feature requests on GitHub Issues
 - **Discussions**: Join community discussions on GitHub Discussions
-- **Email**: Contact the development team at support@aivolve.com
+- **Email**: Contact the development team at support@aivolve.com -->
 
 ---
 
