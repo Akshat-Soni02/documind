@@ -9,6 +9,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify
 from typing import Optional, Dict, Any
 import requests
+from banners import BANNERS
 
 from config import Config
 from packages.logger import logger_setup
@@ -70,16 +71,21 @@ def workflow_call():
     status if the message processing fails and should be retried.
     """
 
+    logger.info(f"Recieved a message from Pub/Sub, running workflow")
+
     envelope = request.get_json()
     if not envelope or 'message' not in envelope:
         logger.error("Received an invalid Pub/Sub message format.")
         return 'Invalid Pub/Sub message format', 400
+    
+    logger.debug(f"Valid pub/sub message, running workflow")
         
     try:
         message_data = envelope['message']['data']
         message_payload_str = base64.b64decode(message_data).decode('utf-8')
         event = json.loads(message_payload_str)
         event_handler(event)
+        logger.info(BANNERS["WORKFLOW_SUCCESS"])
         # Acknowledge the message by returning a 200 status code.
         # This tells Pub/Sub that the message has been successfully processed.
         return 'OK', 200
@@ -540,9 +546,9 @@ if __name__ == '__main__':
     # Create repos directory if it doesn't exist
     os.makedirs(BASE_DIR, exist_ok=True)
     
-    logger.info("🚀 Starting DocuMind API Server...")
-    logger.info(f"📁 Repositories directory: {BASE_DIR}")
-    logger.info(f"🔮 Weaviate URL: {Config.WEAVIATE_URL}")
-    logger.info(f"🎯 Default chunking strategy: AST")
+    logger.info(BANNERS["DocuMind_Server"])
+    logger.info(f"Repositories will be locally written at: {BASE_DIR}")
+    logger.info(f"Weaviate is running at: {Config.WEAVIATE_URL}")
+    logger.info(f"Chunking strategy: AST")
     
     app.run(host=Config.HOST, port=Config.PORT, debug=True)

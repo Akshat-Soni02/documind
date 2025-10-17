@@ -13,6 +13,8 @@ from services.db_helper.repository_service import get_repository_details, add_re
 import logging
 import yaml
 
+from banners import BANNERS
+
 logger = logging.getLogger('DocuMind_Server')
 
 
@@ -103,6 +105,7 @@ def event_handler(event):
 
         if event_type == 'push' or event_type == 'Push Hook':
             if git_client_instance.validate_event(GitEventTypeEnum.PUSH.value, repo_config_instance, event):
+                logger.info(BANNERS["PUSH"])
                 # check if the repo data exists in repo db, if not add the details in the repo db
                 if not get_repository_details(repo_id):
                     provider = source
@@ -116,6 +119,8 @@ def event_handler(event):
                 logger.info(f"Invalid push event from {source}, skipping workflow")
         elif event_type == 'pull_request' or event_type == 'Merge Request Hook':
             if git_client_instance.validate_event(GitEventTypeEnum.PR_LABEL.value, repo_config_instance, event):
+                logger.info(BANNERS["PR_LABEL"])
+
                 # check if the repo data exists in repo db, if not add the details in the repo db
                 if not get_repository_details(repo_id):
                     provider = source
