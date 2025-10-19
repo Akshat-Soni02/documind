@@ -63,7 +63,7 @@ def apply_hunks_to_lines(lines, hunks):
     for i, hunk in enumerate(hunks):
         try:
             logger.info(f"Processing hunk #{i+1}/{len(hunks)}: {hunk.source_start},{hunk.source_length} -> {hunk.target_start},{hunk.target_length}")
-            src_start = hunk.source_start - 1 + offset
+            src_start = max(0, hunk.source_start - 1 + offset)
             src_len = hunk.source_length
 
             if src_start > len(new_lines):

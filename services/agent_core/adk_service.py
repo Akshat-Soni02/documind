@@ -5,6 +5,7 @@ import uuid
 import json
 import re
 from config import Config
+from typing import List
 
 import logging
 
@@ -96,49 +97,118 @@ def execute_agent(app_name: str, user_id: str, session_id: str, agent_name: str,
         raise Exception(f"Network error while running agent: {e}")
     
 
-def get_final_output(trace: list) -> list[str]:
+def get_final_output(trace: list) -> List[str]:
     """
-    Extracts and cleans diffs from the agent's execution trace.
+    Extracts and cleans diff strings from an agent's execution trace.
+    Handles various possible formats (Markdown, JSON, raw text).
 
     Args:
-        trace (list): Trace of the agent's execution.
+        trace (list): Agent execution trace.
 
     Returns:
-        list[str]: A list of diff strings.
+        list[str]: A flat list of extracted diff strings.
     """
     if not trace:
         logger.warning("Received empty trace.")
         return []
 
     last_item = trace[-1]
-    
+
     if "errorCode" in last_item:
         logger.error(f"Agent failed to generate valid output: {last_item.get('finishReason', 'Unknown reason')}")
+        raise
+
+    content = last_item.get("content", {})
+    parts = content.get("parts", [])
+
+    if not parts:
+        logger.warning("No content parts found in the last trace item.")
         return []
 
-    if "content" not in last_item or "parts" not in last_item.get("content", {}):
-        logger.warning("No 'content' or 'parts' found in the last trace item.")
-        return []
-
-    all_diffs = []
-    parts = last_item["content"]["parts"]
     logger.info(f"Processing {len(parts)} parts from agent output.")
+    all_diffs = []
 
     for i, part in enumerate(parts):
-        logger.debug(f"Processing part #{i+1}")
+        logger.debug(f"Processing part #{i + 1}")
         if "thoughtSignature" in part:
-            logger.debug(f"Part #{i+1} has a thought signature. Skipping.")
+            logger.debug(f"Skipping part #{i + 1} with thought signature.")
             continue
 
-        if "text" in part:
-            text = part["text"]
-            # Find all diff blocks in the text
-            diff_blocks = re.findall(r'```diff\n(.*?)\n```', text, re.DOTALL)
-            if diff_blocks:
-                logger.info(f"Found {len(diff_blocks)} diff block(s) in part #{i+1}.")
-                all_diffs.extend(diff_blocks)
-            else:
-                logger.debug(f"No diff blocks found in part #{i+1}.")
-    
-    logger.info(f"Extracted a total of {len(all_diffs)} diffs.")
+        text = part.get("text", "")
+        if not text.strip():
+            logger.debug(f"Empty text in part #{i + 1}, skipping.")
+            continue
+
+        extracted = extract_diffs_from_text(text)
+        if extracted:
+            logger.info(f"Found {len(extracted)} diff(s) in part #{i + 1}.")
+            all_diffs.extend(extracted)
+        else:
+            logger.debug(f"No diffs found in part #{i + 1}.")
+
+    logger.info(f"Extracted total of {len(all_diffs)} diff(s).")
     return all_diffs
+
+
+# ---------------- HELPER FUNCTIONS ----------------
+
+def extract_diffs_from_text(text: str) -> List[str]:
+    """
+    Extracts diff strings from a single text block.
+    Handles Markdown, JSON, and raw text formats.
+    """
+    diffs = []
+
+    # 1️⃣ Case: Markdown ```diff blocks
+    markdown_diffs = re.findall(r'```diff\s+(.*?)\s*```', text, re.DOTALL)
+    if markdown_diffs:
+        logger.debug(f"Extracted {len(markdown_diffs)} Markdown diff block(s).")
+        diffs.extend(markdown_diffs)
+
+    # 2️⃣ Case: JSON-wrapped diffs ({"diffs": [...]})
+    json_diffs = try_parse_json_diffs(text)
+    if json_diffs:
+        logger.debug(f"Extracted {len(json_diffs)} JSON diff(s).")
+        diffs.extend(json_diffs)
+
+    # 3️⃣ Case: Raw diff text starting with '---' (fallback)
+    if not diffs and text.strip().startswith("---"):
+        logger.debug("Raw diff detected (fallback).")
+        diffs.append(text.strip())
+
+    return diffs
+
+
+def try_parse_json_diffs(text: str) -> List[str]:
+    """
+    Attempts to parse JSON from a text string that may contain diffs.
+    Handles escaped or nested JSON cases.
+    """
+    diffs = []
+
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        # Try to detect embedded JSON object (e.g., {"diffs": [...]})
+        json_match = re.search(r'\{.*"diffs"\s*:\s*\[.*?\]\s*\}', text, re.DOTALL)
+        if json_match:
+            try:
+                parsed = json.loads(json_match.group())
+            except json.JSONDecodeError:
+                logger.debug("Failed to parse embedded JSON diff block.")
+                return []
+        else:
+            return []
+
+    # If successfully parsed
+    if isinstance(parsed, dict) and "diffs" in parsed and isinstance(parsed["diffs"], list):
+        raw_diffs = parsed["diffs"]
+        for d in raw_diffs:
+            if isinstance(d, str):
+                diffs.append(d.strip())
+        logger.debug(f"Parsed {len(diffs)} diffs from JSON structure.")
+    elif isinstance(parsed, list):
+        diffs.extend([x for x in parsed if isinstance(x, str)])
+        logger.debug(f"Parsed {len(diffs)} string list diffs from JSON array.")
+
+    return diffs
