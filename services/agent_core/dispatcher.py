@@ -133,19 +133,19 @@ class Dispatcher:
                 logger.info(f"No files for agent {agent_name}, skipping.")
                 continue
 
-        retries = 0
-        success = False
-        while retries < max_retries and not success:
-            try:
-                agent, result = self.run_agent(agent_name, files_for_agent, repo_id, vector_repo_id, source_branch)
-                agent_outputs[agent] = result
-                success = True
-            except Exception as e:
-                retries += 1
-                logger.error(f"Error during agent {agent_name} execution (attempt {retries}/{max_retries}): {e}")
-                if retries >= max_retries:
-                    logger.error(f"Agent {agent_name} failed after {max_retries} attempts. Aborting workflow.")
-                    raise
+            retries = 0
+            success = False
+            while retries < max_retries and not success:
+                try:
+                    agent, result = self.run_agent(agent_name, files_for_agent, repo_id, vector_repo_id, source_branch)
+                    agent_outputs[agent] = result
+                    success = True
+                except Exception as e:
+                    retries += 1
+                    logger.error(f"Error during agent {agent_name} execution (attempt {retries}/{max_retries}): {e}")
+                    if retries >= max_retries:
+                        logger.error(f"Agent {agent_name} failed after {max_retries} attempts. Aborting workflow.")
+                        raise
 
         # Consolidate outputs from all agents
         logger.info("Consolidating outputs from all agents")
@@ -255,7 +255,7 @@ class Dispatcher:
         }
 
         input_text = json.dumps(input_agent)
-        # logger.info(f"Agent input: {input_text}")
+        logger.info(f"Agent input: {input_text}")
 
         updates = execute_agent(app_name=agent, user_id=vector_repo_id, session_id=session_id, agent_name=agent, input_text=input_text)
         logger.info(f"Agent {agent} completed for session: {session_id}")

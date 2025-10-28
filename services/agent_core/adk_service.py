@@ -116,7 +116,7 @@ def get_final_output(trace: list) -> List[str]:
 
     if "errorCode" in last_item:
         logger.error(f"Agent failed to generate valid output: {last_item.get('finishReason', 'Unknown reason')}")
-        raise
+        raise ValueError(f"Agent failed to generate output: {last_item.get('finishReason', 'Unknown reason')}")
 
     content = last_item.get("content", {})
     parts = content.get("parts", [])

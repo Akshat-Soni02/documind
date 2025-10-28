@@ -65,10 +65,12 @@ def health_check():
 
 def process_event_async(event):
     try:
-        event_handler(event)
+        with app.app_context():  # push app context
+            event_handler(event)
         logger.info(BANNERS["WORKFLOW_SUCCESS"])
     except Exception as e:
         logger.error(f"Error processing event asynchronously: {e}")
+
 
 @app.route('/workflow-call', methods=['POST'])
 def workflow_call():

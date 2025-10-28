@@ -36,12 +36,12 @@ class RepoConfig:
                 agent = None
                 if feature == repo_features.README.value:
                     agent = workflow_agents.README.value
-                elif feature == repo_features.CODE_ARCH.value:
-                    agent = workflow_agents.CODE_ARCH.value
                 elif feature == repo_features.TEST_GEN.value:
                     agent = workflow_agents.TEST_GEN.value
                 elif feature == repo_features.API_DOC.value:
                     agent = workflow_agents.API_DOC.value
+                elif feature == repo_features.CODE_ARCH.value:
+                    agent = workflow_agents.CODE_ARCH.value
                 else:
                     continue
                 agents.append({
