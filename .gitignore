@@ -2,6 +2,7 @@
 venv/
 .env.local
 .env.production
+documind-474519-c44a653dea86.json
 
 # Python
 __pycache__/
