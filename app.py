@@ -9,6 +9,8 @@ from pathlib import Path
 from flask import Flask, request, jsonify
 from typing import Optional, Dict, Any
 import requests
+from banners import BANNERS
+from concurrent.futures import ThreadPoolExecutor
 
 from config import Config
 from packages.logger import logger_setup
@@ -34,6 +36,7 @@ from services.db_helper.repository_service import get_repository_details
 
 app = Flask(__name__)
 app.config.from_object(Config)
+executor = ThreadPoolExecutor(max_workers=10)
 
 logger = logger_setup('DocuMind_Server', log_level=logging.DEBUG, log_file='logs/local.log')
 
@@ -60,6 +63,15 @@ def health_check():
 
 # --- Main Pub/Sub Push Endpoint ---
 
+def process_event_async(event):
+    try:
+        with app.app_context():  # push app context
+            event_handler(event)
+        logger.info(BANNERS["WORKFLOW_SUCCESS"])
+    except Exception as e:
+        logger.error(f"Error processing event asynchronously: {e}")
+
+
 @app.route('/workflow-call', methods=['POST'])
 def workflow_call():
     """
@@ -70,27 +82,46 @@ def workflow_call():
     status if the message processing fails and should be retried.
     """
 
+    logger.info(f"Recieved a message from Pub/Sub, running workflow")
+
     envelope = request.get_json()
     if not envelope or 'message' not in envelope:
         logger.error("Received an invalid Pub/Sub message format.")
         return 'Invalid Pub/Sub message format', 400
-        
+    
+    logger.debug(f"Valid pub/sub message, running workflow")
+
+    message_data = envelope['message']['data']
     try:
-        message_data = envelope['message']['data']
         message_payload_str = base64.b64decode(message_data).decode('utf-8')
         event = json.loads(message_payload_str)
-        event_handler(event)
-        # Acknowledge the message by returning a 200 status code.
-        # This tells Pub/Sub that the message has been successfully processed.
-        return 'OK', 200
-
-    except json.JSONDecodeError as e:
-        logger.error(f"Could not decode JSON from message payload: {e}")
-        return "Invalid JSON payload", 400
     except Exception as e:
-        logger.error(f"An unexpected error occurred while processing message: {e}")
-        # Pub/Sub will attempt to redeliver the message.
-        return 'Internal Server Error', 500
+        logger.error(f"Failed to decode message: {e}")
+        return 'Invalid payload', 400
+    
+    # ENQUEUE asynchronously
+    executor.submit(process_event_async, event)
+
+    # ACK immediately
+    return 'OK', 200
+        
+    # try:
+    #     message_data = envelope['message']['data']
+    #     message_payload_str = base64.b64decode(message_data).decode('utf-8')
+    #     event = json.loads(message_payload_str)
+    #     event_handler(event)
+    #     logger.info(BANNERS["WORKFLOW_SUCCESS"])
+    #     # Acknowledge the message by returning a 200 status code.
+    #     # This tells Pub/Sub that the message has been successfully processed.
+    #     return 'OK', 200
+
+    # except json.JSONDecodeError as e:
+    #     logger.error(f"Could not decode JSON from message payload: {e}")
+    #     return "Invalid JSON payload", 400
+    # except Exception as e:
+    #     logger.error(f"An unexpected error occurred while processing message: {e}")
+    #     # Pub/Sub will attempt to redeliver the message.
+    #     return 'Internal Server Error', 500
 
 
 # --- Tools exposing Endpoints ---
@@ -540,9 +571,9 @@ if __name__ == '__main__':
     # Create repos directory if it doesn't exist
     os.makedirs(BASE_DIR, exist_ok=True)
     
-    logger.info("🚀 Starting DocuMind API Server...")
-    logger.info(f"📁 Repositories directory: {BASE_DIR}")
-    logger.info(f"🔮 Weaviate URL: {Config.WEAVIATE_URL}")
-    logger.info(f"🎯 Default chunking strategy: AST")
+    logger.info(BANNERS["DocuMind_Server"])
+    logger.info(f"Repositories will be locally written at: {BASE_DIR}")
+    logger.info(f"Weaviate is running at: {Config.WEAVIATE_URL}")
+    logger.info(f"Chunking strategy: AST")
     
     app.run(host=Config.HOST, port=Config.PORT, debug=True)

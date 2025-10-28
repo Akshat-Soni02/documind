@@ -1,5 +1,7 @@
-from unidiff import PatchSet
+from unidiff import PatchSet, UnidiffParseError
 from pathlib import Path
+import re
+from io import StringIO
 
 def fetch_file_from_git(file_path: str) -> str:
     """Dummy placeholder - replace with your real Git fetch"""
@@ -87,7 +89,7 @@ def process_llm_diffs(diff_text: str):
     Returns True if any changes applied, False otherwise.
     """
     diff_text = sanitize_diff(diff_text)
-    patch = PatchSet(diff_text.splitlines())
+    patch = safe_parse_patchset(diff_text)
 
     applied_files = []
     rejected_info = {}
@@ -137,6 +139,58 @@ def process_llm_diffs(diff_text: str):
 
     print("✅ All hunks applied successfully!")
     return True
+
+
+def repair_diff(diff_text: str) -> str:
+    """
+    Attempt to fix malformed hunks by trimming incomplete ones.
+    This prevents 'Hunk is shorter than expected' errors.
+    """
+    lines = diff_text.splitlines(keepends=True)
+    repaired = []
+    current_hunk = []
+    expected_lines = 0
+    inside_hunk = False
+
+    for line in lines:
+        if line.startswith('@@'):
+            # Finalize previous hunk if incomplete
+            if inside_hunk and len(current_hunk) < expected_lines:
+                current_hunk.clear()
+            repaired.extend(current_hunk)
+            current_hunk = [line]
+            inside_hunk = True
+
+            # Extract expected line count
+            m = re.match(r'@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@', line)
+            if m:
+                old_count = int(m.group(1) or 1)
+                new_count = int(m.group(2) or 1)
+                expected_lines = max(old_count, new_count)
+            else:
+                expected_lines = 0
+
+        elif inside_hunk:
+            if line.startswith((' ', '+', '-')):
+                current_hunk.append(line)
+            else:
+                inside_hunk = False
+                repaired.extend(current_hunk)
+                current_hunk = [line]
+        else:
+            repaired.append(line)
+
+    repaired.extend(current_hunk)
+    return ''.join(repaired)
+
+def safe_parse_patchset(diff_text: str):
+    """Safely parse unified diff, repairing malformed hunks if needed."""
+    try:
+        return PatchSet(StringIO(diff_text))
+    except UnidiffParseError as e:
+        print(f"⚠ Warning: {e} — attempting auto-repair")
+        repaired = repair_diff(diff_text)
+        return PatchSet(StringIO(repaired))
 
 
 llm_diff_text = """--- example.py

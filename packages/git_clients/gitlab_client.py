@@ -114,44 +114,51 @@ class GitLabClient(GitClient):
     
     def get_file_or_dir_content(self, repo_path: str, path: str, ref: str) -> str | list:
         """Fetch file or directory content from GitLab."""
-        project_id = self._get_project_id(repo_path)
-        
-        # First, try to get content as a directory using the 'tree' endpoint.
-        tree_url = f"{self.api_base_url}/projects/{project_id}/repository/tree"
-        tree_params = {'path': path, 'ref': ref}
-        
-        tree_response = self._make_request("GET", tree_url, params=tree_params)
+        try:
+            project_id = self._get_project_id(repo_path)
+            
+            # First, try to get content as a directory using the 'tree' endpoint.
+            tree_url = f"{self.api_base_url}/projects/{project_id}/repository/tree"
+            tree_params = {'path': path, 'ref': ref}
+            
+            tree_response = self._make_request("GET", tree_url, params=tree_params)
 
-        if tree_response.status_code == 200 and tree_response.json():
-            # It's a directory with content
-            dir_content = []
-            for item in tree_response.json():
-                item['type'] = 'dir' if item['type'] == 'tree' else 'file'
-                dir_content.append({
-                    'name': item['name'],
-                    'type': item['type'],
-                    'path': item['path']
-                })
-            return dir_content
+            if tree_response.status_code == 200 and tree_response.json():
+                # It's a directory with content
+                dir_content = []
+                for item in tree_response.json():
+                    item['type'] = 'dir' if item['type'] == 'tree' else 'file'
+                    dir_content.append({
+                        'name': item['name'],
+                        'type': item['type'],
+                        'path': item['path']
+                    })
+                return dir_content
 
-        # If the tree endpoint fails or returns an empty list, it might be a file.
-        # Now, try the 'files' endpoint.
-        file_path_encoded = quote(path, safe='')
-        file_url = f"{self.api_base_url}/projects/{project_id}/repository/files/{file_path_encoded}"
-        file_params = {'ref': ref}
+            # If the tree endpoint fails or returns an empty list, it might be a file.
+            # Now, try the 'files' endpoint.
+            file_path_encoded = quote(path, safe='')
+            file_url = f"{self.api_base_url}/projects/{project_id}/repository/files/{file_path_encoded}"
+            file_params = {'ref': ref}
 
-        file_response = self._make_request("GET", file_url, params=file_params)
+            file_response = self._make_request("GET", file_url, params=file_params)
 
-        if file_response.status_code == 404:
-            # If both endpoints fail, the path is not found.
-            raise GitLabClientError(
-                f"Path '{path}' not found in '{repo_path}' at ref '{ref}'"
-            )
+            if file_response.status_code == 404:
+                # If both endpoints fail, the path is not found.
+                raise GitLabClientError(
+                    f"Path '{path}' not found in '{repo_path}' at ref '{ref}'"
+                )
 
-        file_response.raise_for_status()
-        data = file_response.json()
-        content = base64.b64decode(data['content']).decode('utf-8')
-        return content
+            file_response.raise_for_status()
+            data = file_response.json()
+            content = base64.b64decode(data['content']).decode('utf-8')
+            return content
+        except GitLabClientError:
+            logger.error(f"failed to fetch file/dir content for path '{path}' in repo '{repo_path}' at ref '{ref}'")
+            return ""
+        except Exception as e:
+            logger.error(f"An unexpected error occurred while fetching file/dir content for path '{path}': {e}")
+            return ""
 
     def get_tree(self, repo_path: str, ref: str) -> List[str]:
         """

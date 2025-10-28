@@ -2,6 +2,7 @@ import logging
 import logging.handlers
 import sys
 import os
+import coloredlogs
 
 def logger_setup(log_name='documind_app', log_level=logging.INFO, log_file='app.log'):
     """
@@ -30,12 +31,16 @@ def logger_setup(log_name='documind_app', log_level=logging.INFO, log_file='app.
         '%(asctime)s - %(name)s - %(levelname)s - [%(pathname)s:%(funcName)s:%(lineno)d] - %(message)s'
     )
 
-    # --- Handler 1: Console (StreamHandler) ---
-    # Logs to standard output, useful for containerized environments (Docker, Kubernetes)
-    # where logs are collected from stdout.
-    console_handler = logging.StreamHandler(sys.stdout)
-    console_handler.setFormatter(log_format)
-    console_handler.setLevel(log_level)
+    # # --- Handler 1: Console (StreamHandler) ---
+    # # Logs to standard output, useful for containerized environments (Docker, Kubernetes)
+    # # where logs are collected from stdout.
+    # console_handler = logging.StreamHandler(sys.stdout)
+    # console_handler.setFormatter(log_format)
+    # console_handler.setLevel(log_level)
+
+    # --- Handler 1: Colored Console (coloredlogs) ---
+    # Installs a colored log handler to the logger instance.
+    coloredlogs.install(level=log_level, logger=logger, fmt='%(asctime)s - %(name)s - %(levelname)s - [%(pathname)s:%(funcName)s:%(lineno)d] - %(message)s')
 
     # --- Handler 2: Rotating File (RotatingFileHandler) ---
     # Logs to a file, rotating it when it reaches a certain size to prevent
@@ -52,7 +57,6 @@ def logger_setup(log_name='documind_app', log_level=logging.INFO, log_file='app.
     file_handler.setLevel(log_level)
 
     if not logger.handlers:
-        logger.addHandler(console_handler)
         logger.addHandler(file_handler)
 
     return logger

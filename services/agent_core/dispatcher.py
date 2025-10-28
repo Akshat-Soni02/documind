@@ -1,5 +1,6 @@
 import logging
 import json
+import os
 from pathlib import Path
 from packages.enums import AgentsEnum
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -9,6 +10,8 @@ from packages.vector.vector_db import check_repo_exists, ingest_repository, upda
 from services.db_helper.repository_service import get_repository_details
 
 from services.agent_core.adk_service import execute_agent, create_session
+from banners import BANNERS
+
 
 logger = logging.getLogger('DocuMind_Server')
 
@@ -104,42 +107,45 @@ class Dispatcher:
         
 
         logger.info(f"Configured agents: {self.repo_config.agents}")
-        # Prepare agents and their respective file filters
-        agent_tasks = []
-        try:
-            with ThreadPoolExecutor() as executor:
-                for agent_config in self.repo_config.agents:
-                    agent_name = agent_config.get('name')
-                    if agent_name == AgentsEnum.TEST_GEN.value:
-                        # Include all files except YAML or JSON files
-                        test_gen_files = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
-                        if test_gen_files:
-                            agent_tasks.append(executor.submit(self.run_agent, agent_name, test_gen_files, repo_id, vector_repo_id, source_branch))
-                    elif agent_name == AgentsEnum.API_DOC.value:
-                        # Include all files except *.test.* files or JSON files
-                        api_doc_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
-                        if api_doc_files:
-                            agent_tasks.append(executor.submit(self.run_agent, agent_name, api_doc_files, repo_id, vector_repo_id, source_branch))
-                    elif agent_name == AgentsEnum.CODE_ARCH.value:
-                        # Include all files except *.test.* files, YAML files, or JSON files
-                        code_arch_files = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
-                        if code_arch_files:
-                            agent_tasks.append(executor.submit(self.run_agent, agent_name, code_arch_files, repo_id, vector_repo_id, source_branch))
-                    # elif agent_name == AgentsEnum.README.value:
-                    #     readme_files = workflow_input # README agent might need all files
-                    #     if readme_files:
-                    #         agent_tasks.append(executor.submit(self.run_agent, agent_name, readme_files, repo_id, vector_repo_id))
-        except Exception as e:
-            logger.error(f"Error preparing agent tasks: {e}")
 
-        # Wait for all agents to complete and collect their outputs
+        logger.info(BANNERS["AGENT_WORKFLOW"])
+        # Run agents serially with retries
         agent_outputs = {}
-        for future in as_completed(agent_tasks):
-            try:
-                agent, result = future.result()
-                agent_outputs[agent] = result
-            except Exception as e:
-                logger.error(f"Error during agent execution: {e}")
+        max_retries = 2
+
+        for agent_config in self.repo_config.agents:
+            agent_name = agent_config.get('name')
+            files_for_agent = []
+
+            if agent_name == AgentsEnum.TEST_GEN.value:
+                # Include all files except YAML or JSON files
+                files_for_agent = [file for file in workflow_input if not (file['filename'].endswith('.yml') or file['filename'].endswith('.json'))]
+            elif agent_name == AgentsEnum.API_DOC.value:
+                # Include all files except *.test.* files or JSON files
+                files_for_agent = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json'))]
+            elif agent_name == AgentsEnum.CODE_ARCH.value:
+                # Include all files except *.test.* files, YAML files, or JSON files
+                files_for_agent = [file for file in workflow_input if not (file['filename'].endswith('.test.*') or file['filename'].endswith('.json') or file['filename'].endswith('.yml'))]
+            # elif agent_name == AgentsEnum.README.value:
+            #     files_for_agent = workflow_input # README agent might need all files
+
+            if not files_for_agent:
+                logger.info(f"No files for agent {agent_name}, skipping.")
+                continue
+
+            retries = 0
+            success = False
+            while retries < max_retries and not success:
+                try:
+                    agent, result = self.run_agent(agent_name, files_for_agent, repo_id, vector_repo_id, source_branch)
+                    agent_outputs[agent] = result
+                    success = True
+                except Exception as e:
+                    retries += 1
+                    logger.error(f"Error during agent {agent_name} execution (attempt {retries}/{max_retries}): {e}")
+                    if retries >= max_retries:
+                        logger.error(f"Agent {agent_name} failed after {max_retries} attempts. Aborting workflow.")
+                        raise
 
         # Consolidate outputs from all agents
         logger.info("Consolidating outputs from all agents")
@@ -250,7 +256,6 @@ class Dispatcher:
 
         input_text = json.dumps(input_agent)
         logger.info(f"Agent input: {input_text}")
-        logger.info(f"String input: {str(input_text)}")
 
         updates = execute_agent(app_name=agent, user_id=vector_repo_id, session_id=session_id, agent_name=agent, input_text=input_text)
         logger.info(f"Agent {agent} completed for session: {session_id}")
@@ -315,15 +320,16 @@ class Dispatcher:
         logger.info(f"grouped diffs size: {len(grouped)}")
         for file_path_str, file_diffs in grouped.items():
             file_path = Path(file_path_str)
+            local_path = Path(repo_path) / file_path
             logger.info(f"Processing file from grouped items: {file_path_str}")
             
             # Create file if it doesn't exist locally
-            if not file_path.exists():
+            if not local_path.exists():
                 content = self.git_client.get_file_or_dir_content(repo_path, file_path, source_branch);
                 if not content:
                     content = ""
-                file_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(file_path, "w") as f:
+                local_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(local_path, "w") as f:
                     f.write(content)
 
 
@@ -335,7 +341,7 @@ class Dispatcher:
 
             for diff in file_diffs:
                 try:
-                    success = process_llm_diffs(diff)
+                    success = process_llm_diffs(diff, repo_path)
                     if success:
                         applied_files.append(file_path_str)  # Store as string for consistency
                         print(f"✅ Successfully applied patch to {file_path_str}")
@@ -352,7 +358,8 @@ class Dispatcher:
             for file_path_str in applied_files:
                 try:
                     file_path = Path(file_path_str)
-                    with open(file_path, 'r', encoding="utf-8") as f:
+                    local_path = Path(repo_path) / file_path
+                    with open(local_path, 'r', encoding="utf-8") as f:
                         file_content = f.read()
 
                     changes.append({

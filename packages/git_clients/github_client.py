@@ -130,10 +130,10 @@ class GitHubClient(GitClient):
             return content
         except GitHubClientError:
             logger.error(f"failed to fetch file/dir content for path '{path}' in repo '{repo_path}' at ref '{ref}'")
-            return None
+            return ""
         except Exception as e:
             logger.error(f"An unexpected error occurred while fetching file/dir content for path '{path}': {e}")
-            return None
+            return ""
     
     def get_tree(self, repo_path: str, ref: str) -> List[str]:
         """
