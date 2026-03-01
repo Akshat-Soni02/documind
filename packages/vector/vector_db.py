@@ -1,243 +1,162 @@
-from typing import Dict, Optional
-import logging
-from packages.git_clients.git_client import GitClient
-from config import Config
+"""
+Vector DB Orchestrator: High-level API for managing repository indices.
+Coordinates between the local filesystem, chunkers, and the Weaviate vector store.
+"""
 
+import os
+import logging
+from typing import Dict, List, Optional, Any
+
+from config import Config
+from packages.enums import ChunkingStrategyEnum
 from packages.vector.weaviate_store import WeaviateVectorStore
 from packages.vector.codebase_loader import CodebaseLoader
 
-import os
-
 logger = logging.getLogger('DocuMind_Server')
 
-# add to db
-# update to db
-# query to db
 
-# checks if repo + branch already exists in vector if not adds the [repo+branch]
-def ingest_repository(vector_repo_id: str, chunking_strategy: str = 'ast'):
-    """Clone, parse, embed, and store repository in Weaviate."""
+def ingest_repository(vector_repo_id: str, strategy: str = ChunkingStrategyEnum.AST.value) -> Optional[Dict[str, Any]]:
+    """
+    Scans a local repository, generates embeddings, and stores them in Weaviate.
+    
+    Args:
+        vector_repo_id: Unique identifier for the repository + branch.
+        strategy: Strategy for chunking ('ast', 'fixed', etc).
+        
+    Returns:
+        Metadata about the ingestion if successful, else None.
+    """
     try:
         repo_path = os.path.join(Config.BASE_DIR, vector_repo_id)
-
-        logger.info(f"Ingesting repository: {vector_repo_id} with chunking strategy: {chunking_strategy}")
+        logger.info(f"==> Initiating ingestion: {vector_repo_id} (Strategy: {strategy})")
         
-        # Load and process codebase
-        logger.info(f"Starting ingestion for: {vector_repo_id}")
-       
-        logger.info(f"Processing codebase for {vector_repo_id}")
-        codebase_loader = CodebaseLoader(chunking_strategy=chunking_strategy)
-        documents = codebase_loader.load_codebase(repo_path)
+        # 1. Load and Chunk Codebase
+        loader = CodebaseLoader(strategy=strategy)
+        documents = loader.load_codebase(repo_path)
         
         if not documents:
-            logger.warning("No code files found in repository")
+            logger.warning(f"Abort: No indexable files found in {repo_path}")
             return None
         
-        logger.info(f"Found {len(documents)} document chunks ready for processing")
-        
-        # Store in Weaviate
-        logger.info("Starting vector storage process...")
-        vector_store = WeaviateVectorStore(vector_repo_id)
-        result = vector_store.add_documents(documents)
+        # 2. Vectorize and Store
+        store = WeaviateVectorStore(vector_repo_id)
+        result = store.add_documents(documents)
         
         if not result.get("success"):
-            logger.error(f"Vector storage failed: {result.get('error')}")
+            logger.error(f"Failed to store vectors: {result.get('error')}")
             return None
         
-        logger.info("Repository ingestion complete!")
+        logger.info(f"✅ Ingestion Complete: {result['count']} chunks stored in class '{result['class_name']}'")
         return {
             "success": True,
             "repo_id": vector_repo_id,
             "status": "ingested",
-            "files_processed": result["count"],
-            "class_name": result["class_name"],
-            "message": f"Successfully ingested {result['count']} document chunks"
+            "chunks_count": result["count"],
+            "class_name": result["class_name"]
         }
         
     except Exception as e:
-        logger.exception("Ingestion error: {e}")
+        logger.error(f"Critical failure during ingestion for {vector_repo_id}: {e}", exc_info=True)
         return None
+
+
+def update_vectors(vector_repo_id: str, files: List[Dict[str, str]]) -> None:
+    """
+    Batch updates vectors for multiple modified files.
     
+    Args:
+        vector_repo_id: Identifier for the repository.
+        files: List of dicts containing 'filename' and 'content'.
+    """
+    if not files:
+        return
 
-def update_vectors(vector_repo_id: str, files: list):
-    """Update vectors for a list of files."""
+    logger.info(f"Batch updating {len(files)} files in repository {vector_repo_id}")
+    for f_data in files:
+        try:
+            update_vector(vector_repo_id, f_data['filename'], f_data['content'])
+        except Exception as e:
+            logger.error(f"Failed to update file {f_data.get('filename')}: {e}")
+
+
+def update_vector(vector_repo_id: str, path: str, content: str, strategy: str = ChunkingStrategyEnum.AST.value) -> bool:
+    """
+    Updates vectors for a specific file by replacing all its existing chunks.
+    """
     try:
-        logger.info(f"Updating vectors for {len(files)} files in repo: {vector_repo_id}")
+        store = WeaviateVectorStore(vector_repo_id)
+        
+        # Remove stale data first
+        if not store.delete_by_file_path(path):
+            logger.debug(f"Note: No old vectors found for {path} to remove.")
 
-        for file in files:
-            try:
-                file_path = file['filename']
-                content = file['content']
-                update_vector(vector_repo_id, file_path, content)
-            except Exception as e:
-                logger.exception("Update error: {e}")
-
-        logger.info(f"Successfully updated vectors for {len(files)} files")
-    except Exception as e:
-        logger.exception("Update error: {e}")
-        return None
-    
-
-def update_vector(vector_repo_id: str, file_path: str, content: str, chunking_strategy: str = 'ast'):
-    """Update vectors for a specific file by deleting old vectors and adding new ones."""
-    try:
-        logger.info(f"Updating file: {file_path} in repo: {vector_repo_id}")
+        # Re-chunk and Re-index
+        loader = CodebaseLoader(strategy=strategy)
+        docs = loader.load_single_file(path, content)
         
-        # Initialize vector store
-        vector_store = WeaviateVectorStore(vector_repo_id)
+        if not docs:
+            logger.debug(f"File {path} is now empty or unindexable. Cleanup complete.")
+            return True
         
-        # Delete existing vectors for this file
-        delete_success = vector_store.delete_by_file_path(file_path)
-        if not delete_success:
-            logger.warning(f"Failed to delete existing vectors for {file_path}")
-            return None
-        
-        logger.info(f"Successfully deleted existing vectors for {file_path}")
-
-        # Process new content
-        codebase_loader = CodebaseLoader(chunking_strategy=chunking_strategy)
-        documents = codebase_loader.load_single_file(file_path, content)
-        
-        if not documents:
-            logger.warning(f"No code files found in file: {file_path}")
-            return None
-        
-        # Add new vectors
-        result = vector_store.add_documents(documents)
-        
-        if not result.get("success"):
-            logger.error(f"Failed to add new vectors: {result.get('error')}")
-            return None
-        
-        logger.info(f"Successfully updated file: {file_path}")
-        return vector_repo_id
+        res = store.add_documents(docs)
+        return res.get("success", False)
         
     except Exception as e:
-        logger.exception("Update error: {e}")
+        logger.error(f"Update failed for {path} in {vector_repo_id}: {e}")
+        return False
 
-def query_codebase(vector_repo_id: str, query: str, top_k: int = Config.DEFAULT_TOP_K, similarity_threshold: float = Config.SIMILARITY_THRESHOLD):
-    """Search for similar code chunks using vector similarity."""
+
+def query_codebase(vector_repo_id: str, query: str, top_k: int = Config.DEFAULT_TOP_K, threshold: float = Config.SIMILARITY_THRESHOLD) -> Dict[str, Any]:
+    """
+    Semantic search across the repository.
+    """
     try:
-        logger.info(f"Querying: {query} (repo: {vector_repo_id}, threshold: {similarity_threshold*100:.1f}%)")
-        
-        # Search in Weaviate
-        vector_store = WeaviateVectorStore(vector_repo_id)
-        results = vector_store.search(query, top_k, similarity_threshold)
-        
-        if not results:
-            return {
-                "success": True,
-                "results": [],
-                "message": "No similar code found"
-            }
+        store = WeaviateVectorStore(vector_repo_id)
+        results = store.search(query, top_k, threshold)
         
         return {
             "success": True,
             "results": results,
-            "query": query,
             "vector_repo_id": vector_repo_id,
-            "total_results": len(results),
-            "similarity_threshold": f"{similarity_threshold*100:.1f}%",
-            "message": f"Found {len(results)} similar code chunks above {similarity_threshold*100:.1f}% similarity"
+            "total": len(results),
+            "threshold": f"{threshold*100:.1f}%"
         }
-        
     except Exception as e:
-        logger.exception("Query error: {e}")
-    
-# check if [repo_id+branch] exists in vectordb
-# here repo_id = repo_id+branch
-def check_repo_exists(repo_id: str) -> bool:
-    """
-    checks if repo already exists in vectordb
-    """
-    vector_store = WeaviateVectorStore(repo_id)
+        logger.error(f"Search query failed in {vector_repo_id}: {e}")
+        return {"success": False, "error": str(e)}
 
-    return vector_store.get_stats().get("total_chunks", 0) > 0
-    
 
-def delete_repository(vector_repo_id: str) -> Dict:
-    """Delete all data for a specific repository in the vector database."""
+def check_repo_exists(vector_repo_id: str) -> bool:
+    """Determines if a repository already has an active index."""
     try:
-        logger.info(f"Deleting all data for repository: {vector_repo_id}")
+        store = WeaviateVectorStore(vector_repo_id)
+        stats = store.get_stats()
+        return stats.get("total_chunks", 0) > 0
+    except Exception:
+        return False
+
+
+def delete_repository(vector_repo_id: str) -> Dict[str, Any]:
+    """Wipes all data associated with a repository from the vector store."""
+    try:
+        store = WeaviateVectorStore(vector_repo_id)
+        success = store.delete_repo_class()
         
-        # Initialize vector store
-        vector_store = WeaviateVectorStore(vector_repo_id)
-        
-        # Delete all data for the repository
-        delete_success = vector_store.delete_by_repo_id(vector_repo_id)
-        
-        if delete_success:
-            logger.info(f"✅ Successfully deleted all data for repository: {vector_repo_id}")
-            return {
-                "success": True,
-                "repo_id": vector_repo_id,
-                "message": f"Successfully deleted all data for repository: {vector_repo_id}"
-            }
-        else:
-            logger.warning(f"⚠️ No data found for repository: {vector_repo_id}")
-            return {
-                "success": False,
-                "repo_id": vector_repo_id,
-                "message": f"No data found for repository: {vector_repo_id}"
-            }
-    except Exception as e:
-        logger.exception(f"❌ Error deleting repository {vector_repo_id}: {e}")
         return {
-            "success": False,
+            "success": success,
             "repo_id": vector_repo_id,
-            "error": str(e),
-            "message": f"Error deleting repository: {vector_repo_id}"
-        }
-    
-def delete_repository_record(vector_repo_id: str) -> Dict:
-    """Deletes the entire Weaviate class for this repo."""
-    try:
-        logger.info(f"Deleting repository record: {vector_repo_id}")
-
-        vector_store = WeaviateVectorStore(vector_repo_id)
-        delete_success = vector_store.delete_repo_class()
-
-        if delete_success:
-            logger.info(f"✅ Successfully deleted repository record: {vector_repo_id}")
-            return {
-                "success": True,
-                "repo_id": vector_repo_id,
-                "message": f"Successfully deleted repository record: {vector_repo_id}"
-            }
-        
-    except Exception as e:
-        logger.exception(f"❌ Error deleting repository record {vector_repo_id}: {e}")
-        return {
-            "success": False,
-            "repo_id": vector_repo_id,
-            "error": str(e),
-            "message": f"Error deleting repository record: {vector_repo_id}"
-        }
-
-    
-def get_all_repositories() -> Dict:
-    """
-    Retrieve all repository IDs currently present in the vector database.
-    """
-    try:
-        logger.info("Fetching all repositories from the vector database...")
-        
-        # Initialize a WeaviateVectorStore instance (repo_id is not needed for this operation)
-        vector_store = WeaviateVectorStore(repo_id="")
-        
-        # Get all repository IDs
-        repo_ids = vector_store.get_all_repos()
-        
-        logger.info(f"✅ Retrieved {len(repo_ids)} repositories")
-        return {
-            "success": True,
-            "repositories": repo_ids,
-            "message": f"Successfully retrieved {len(repo_ids)} repositories"
+            "message": "Repository index deleted" if success else "Repository class not found"
         }
     except Exception as e:
-        logger.exception("❌ Error fetching repositories")
-        return {
-            "success": False,
-            "error": str(e),
-            "message": "Error fetching repositories"
-        }
+        logger.error(f"Failed to delete index {vector_repo_id}: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def get_all_repositories() -> Dict[str, Any]:
+    """Lists all active repository identifiers in the database."""
+    try:
+        store = WeaviateVectorStore(repo_id="list_manager", create_if_missing=False)
+        repos = store.get_all_repos()
+        return {"success": True, "repositories": repos}
+    except Exception as e:
+        return {"success": False, "error": str(e)}

@@ -1,214 +1,172 @@
+"""
+ADK Service: Interfaces with the Agent Development Kit (ADK) backend.
+Handles session management, agent execution, and parsing of AI-generated diffs.
+"""
+
 import requests
-import os
-import logging
 import uuid
 import json
 import re
-from config import Config
-from typing import List
-
 import logging
+from typing import List, Dict, Any, Optional
+from config import Config
 
 logger = logging.getLogger('DocuMind_Server')
 
+# Base URL for the ADK API
 API_URL = Config.ADK_URL
 
-def create_session(app_name: str, user_id: str):
 
+def create_session(app_name: str, user_id: str) -> str:
     """
-    Create a new session for the given app and user.
+    Initializes a new interaction session with an ADK application.
 
     Args:
-        app_name (str): Name of the app.
-        user_id (str): ID of the user.
+        app_name: The name of the ADK application (agent).
+        user_id: A unique identifier for the user or repository context.
 
     Returns:
-        str: Session ID.
+        str: A unique session ID.
+
+    Raises:
+        Exception: If the session creation API call fails.
     """
     session_id = str(uuid.uuid4())
-
     url = f"{API_URL}/apps/{app_name}/users/{user_id}/sessions/{session_id}"
+    
     try:
         response = requests.post(url)
-
         if response.status_code == 200:
-            logger.info(f"Session created successfully for app {app_name}, user {user_id}: {session_id}")
+            logger.info(f"Session {session_id} created for {app_name}")
             return session_id
-        else:
-            logger.error(f"Failed to create session for app {app_name}, user {user_id}: {response.status_code} - {response.text}")
-            raise Exception(f"Failed to create session: {response.text}")
+        
+        logger.error(f"Failed to create session: {response.status_code} - {response.text}")
+        raise Exception(f"ADK Session Creation Failed: {response.text}")
+        
     except requests.exceptions.RequestException as e:
-        logger.error(f"Network error while creating session for app {app_name}, user {user_id}: {e}")
-        raise Exception(f"Network error while creating session: {e}")
-    
+        logger.error(f"Network error in create_session: {e}")
+        raise Exception(f"ADK connectivity issue: {e}")
 
-def execute_agent(app_name: str, user_id: str, session_id: str, agent_name: str, input_text: json) -> list[str]:
+
+def execute_agent(app_name: str, user_id: str, session_id: str, agent_name: str, input_text: str) -> List[str]:
     """
-    Run an agent for the given session and user.
+    Triggers an agent run and processes its output into a list of usable diffs.
 
     Args:
-        app_name (str): Name of the app.
-        user_id (str): ID of the user.
-        session_id (str): ID of the session.
-        agent_name (str): Name of the agent.
-        input_text (str): Input text for the agent.
+        app_name: ADK app name.
+        user_id: User identifier.
+        session_id: Active session ID.
+        agent_name: Logical name of the agent.
+        input_text: JSON string containing file content and repo context.
 
-    Returns: 
-        list[str]: A list of diff strings from the agent's output.
+    Returns:
+        List[str]: A collection of extracted unified diff strings.
     """
-
     url = f"{API_URL}/run"
-
+    
     payload = {
         "appName": app_name,
         "userId": user_id,
         "sessionId": session_id,
         "newMessage": {
             "role": "user",
-            "parts": [
-                {
-                    "text": input_text
-                }
-            ]
+            "parts": [{"text": input_text}]
         },
         "streaming": False
     }
 
-    headers = {
-        "Content-Type": "application/json"
-    }
-
     try:
-        response = requests.post(url, json=payload, headers=headers)
-        if response.status_code == 200:
-            response_json = response.json()
-            logger.info(f"Raw output from agent {agent_name}: {response_json}")
-            
-            diffs = get_final_output(response_json)
-            logger.info(f"Extracted {len(diffs)} diffs from agent {agent_name}.")
-            
-            logger.info(f"Agent {agent_name} ran successfully for session {session_id}.")
-            return diffs
-        else:
-            logger.error(f"Failed to run agent {agent_name} for session {session_id}: {response.status_code} - {response.text}")
-            raise Exception(f"Failed to run agent: {response.text}")
+        response = requests.post(url, json=payload, headers={"Content-Type": "application/json"})
+        response.raise_for_status()
+        
+        response_json = response.json()
+        logger.info(f"Agent {agent_name} run successful.")
+        
+        diffs = _parse_agent_trace(response_json)
+        return diffs
+
     except requests.exceptions.RequestException as e:
-        logger.error(f"Network error while running agent {agent_name} for session {session_id}: {e}")
-        raise Exception(f"Network error while running agent: {e}")
-    
+        logger.error(f"Error executing agent {agent_name}: {e}")
+        raise Exception(f"Agent execution failed: {e}")
 
-def get_final_output(trace: list) -> List[str]:
+
+# --- Internal Output Parsing Utilities ---
+
+def _parse_agent_trace(trace: List[Dict[str, Any]]) -> List[str]:
     """
-    Extracts and cleans diff strings from an agent's execution trace.
-    Handles various possible formats (Markdown, JSON, raw text).
-
-    Args:
-        trace (list): Agent execution trace.
-
-    Returns:
-        list[str]: A flat list of extracted diff strings.
+    Parses a flat list of diffs from the ADK execution trace.
+    Iterates through response parts, ignoring internal thought process signatures.
     """
     if not trace:
-        logger.warning("Received empty trace.")
+        logger.warning("Agent trace is empty.")
         return []
 
-    last_item = trace[-1]
+    last_step = trace[-1]
+    if "errorCode" in last_step:
+        reason = last_step.get('finishReason', 'Unknown failure')
+        raise ValueError(f"Agent execution terminated with error: {reason}")
 
-    if "errorCode" in last_item:
-        logger.error(f"Agent failed to generate valid output: {last_item.get('finishReason', 'Unknown reason')}")
-        raise ValueError(f"Agent failed to generate output: {last_item.get('finishReason', 'Unknown reason')}")
-
-    content = last_item.get("content", {})
-    parts = content.get("parts", [])
-
-    if not parts:
-        logger.warning("No content parts found in the last trace item.")
-        return []
-
-    logger.info(f"Processing {len(parts)} parts from agent output.")
+    parts = last_step.get("content", {}).get("parts", [])
     all_diffs = []
 
-    for i, part in enumerate(parts):
-        logger.debug(f"Processing part #{i + 1}")
+    for part in parts:
+        # Filter out "thoughts" and metadata parts
         if "thoughtSignature" in part:
-            logger.debug(f"Skipping part #{i + 1} with thought signature.")
             continue
-
+            
         text = part.get("text", "")
-        if not text.strip():
-            logger.debug(f"Empty text in part #{i + 1}, skipping.")
-            continue
-
-        extracted = extract_diffs_from_text(text)
-        if extracted:
-            logger.info(f"Found {len(extracted)} diff(s) in part #{i + 1}.")
+        if text.strip():
+            extracted = _extract_diffs_from_text(text)
             all_diffs.extend(extracted)
-        else:
-            logger.debug(f"No diffs found in part #{i + 1}.")
 
-    logger.info(f"Extracted total of {len(all_diffs)} diff(s).")
     return all_diffs
 
 
-# ---------------- HELPER FUNCTIONS ----------------
-
-def extract_diffs_from_text(text: str) -> List[str]:
+def _extract_diffs_from_text(text: str) -> List[str]:
     """
-    Extracts diff strings from a single text block.
-    Handles Markdown, JSON, and raw text formats.
+    Heuristically extracts diffs from text blocks (Markdown, JSON, or Fallback).
     """
     diffs = []
 
-    # 1️⃣ Case: Markdown ```diff blocks
-    markdown_diffs = re.findall(r'```diff\s+(.*?)\s*```', text, re.DOTALL)
-    if markdown_diffs:
-        logger.debug(f"Extracted {len(markdown_diffs)} Markdown diff block(s).")
-        diffs.extend(markdown_diffs)
+    # 1. Look for Markdown ```diff code blocks
+    markdown_blocks = re.findall(r'```diff\s+(.*?)\s*```', text, re.DOTALL)
+    if markdown_blocks:
+        diffs.extend([b.strip() for b in markdown_blocks])
 
-    # 2️⃣ Case: JSON-wrapped diffs ({"diffs": [...]})
-    json_diffs = try_parse_json_diffs(text)
+    # 2. Look for expected JSON wrapper {"diffs": [...]}
+    json_diffs = _try_parse_json_diffs(text)
     if json_diffs:
-        logger.debug(f"Extracted {len(json_diffs)} JSON diff(s).")
         diffs.extend(json_diffs)
 
-    # 3️⃣ Case: Raw diff text starting with '---' (fallback)
+    # 3. Fallback: If text starts with '---', treat the whole block as a diff
     if not diffs and text.strip().startswith("---"):
-        logger.debug("Raw diff detected (fallback).")
         diffs.append(text.strip())
 
     return diffs
 
 
-def try_parse_json_diffs(text: str) -> List[str]:
+def _try_parse_json_diffs(text: str) -> List[str]:
     """
-    Attempts to parse JSON from a text string that may contain diffs.
-    Handles escaped or nested JSON cases.
+    Attempts to find and parse embedded JSON containing a 'diffs' array.
     """
-    diffs = []
-
     try:
+        # Direct parse
         parsed = json.loads(text)
     except json.JSONDecodeError:
-        # Try to detect embedded JSON object (e.g., {"diffs": [...]})
-        json_match = re.search(r'\{.*"diffs"\s*:\s*\[.*?\]\s*\}', text, re.DOTALL)
-        if json_match:
-            try:
-                parsed = json.loads(json_match.group())
-            except json.JSONDecodeError:
-                logger.debug("Failed to parse embedded JSON diff block.")
-                return []
-        else:
+        # Search for embedded JSON object in conversational text
+        match = re.search(r'\{.*"diffs"\s*:\s*\[.*?\]\s*\}', text, re.DOTALL)
+        if not match:
+            return []
+        try:
+            parsed = json.loads(match.group())
+        except json.JSONDecodeError:
             return []
 
-    # If successfully parsed
-    if isinstance(parsed, dict) and "diffs" in parsed and isinstance(parsed["diffs"], list):
-        raw_diffs = parsed["diffs"]
-        for d in raw_diffs:
-            if isinstance(d, str):
-                diffs.append(d.strip())
-        logger.debug(f"Parsed {len(diffs)} diffs from JSON structure.")
-    elif isinstance(parsed, list):
-        diffs.extend([x for x in parsed if isinstance(x, str)])
-        logger.debug(f"Parsed {len(diffs)} string list diffs from JSON array.")
+    # Handle both {"diffs": ["...", "..."]} and ["...", "..."] formats
+    if isinstance(parsed, dict) and isinstance(parsed.get("diffs"), list):
+        return [str(d).strip() for d in parsed["diffs"] if isinstance(d, str)]
+    
+    if isinstance(parsed, list):
+        return [str(d).strip() for d in parsed if isinstance(d, str)]
 
-    return diffs
+    return []

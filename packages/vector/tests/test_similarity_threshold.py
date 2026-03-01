@@ -17,12 +17,12 @@ def test_similarity_thresholds():
     # Test different similarity thresholds
     thresholds = [0.5, 0.7, 0.8, 0.9, 0.95, 0.99]
     
-    print(f"🔍 Testing similarity thresholds for query: '{query}'")
-    print(f"📁 Repository: {repo_id}")
+    print(f"Testing similarity thresholds for query: '{query}'")
+    print(f"Repository: {repo_id}")
     print("=" * 60)
     
     for threshold in thresholds:
-        print(f"\n📊 Testing threshold: {threshold*100:.0f}%")
+        print(f"\nTesting threshold: {threshold*100:.0f}%")
         
         data = {
             "query": query,
@@ -38,7 +38,7 @@ def test_similarity_thresholds():
                 result = response.json()
                 total_results = result.get("total_results", 0)
                 
-                print(f"  ✅ Found {total_results} chunks above {threshold*100:.0f}% similarity")
+                print(f"  Found {total_results} chunks above {threshold*100:.0f}% similarity")
                 
                 if result.get("results"):
                     # Show top 3 results with similarity scores
@@ -48,15 +48,15 @@ def test_similarity_thresholds():
                         chunk_type = chunk.get("chunk_type", "unknown")
                         print(f"    {i+1}. {filename} ({chunk_type}) - {similarity}% similarity")
                 else:
-                    print("    ❌ No results found")
+                    print("    No results found")
             else:
-                print(f"  ❌ Error: {response.status_code}")
+                print(f"  Error: {response.status_code}")
                 
         except Exception as e:
-            print(f"  ❌ Exception: {e}")
+            print(f"  Exception: {e}")
     
     print("\n" + "=" * 60)
-    print("💡 Tips:")
+    print("Tips:")
     print("  - Lower thresholds (50-70%) return more results but may include less relevant matches")
     print("  - Higher thresholds (90-99%) return fewer results but with higher relevance")
     print("  - Default threshold is 70% (0.7)")

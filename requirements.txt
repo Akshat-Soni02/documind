@@ -1,26 +1,34 @@
+# Core API and Logic
 flask
-dotenv
-weaviate-client = 3.26.7
-google-generativeai
+flask-sqlalchemy
+psycopg2-binary
+python-dotenv
 requests
-pathlib
-tree-sitter
-tree-sitter-python
-tree-sitter-javascript
-tree-sitter-typescript
-tree-sitter-java
-tree-sitter-go
-tree-sitter-c
-tree-sitter-cpp
-tree-sitter-rust
-tree-sitter-ruby
-tree-sitter-php
-tree-sitter-swift
+unidiff
+
+# AI and Vector Search
+google-generativeai
+google-cloud-aiplatform
 langchain-core
 sentence-transformers
-psycopg2-binary
-flask-sqlalchemy
-setuptools
-unidiff
-google-cloud-aiplatform
+weaviate-client==3.26.7
+
+# Code Analysis (AST)
+tree-sitter
+tree-sitter-c
+tree-sitter-cpp
+tree-sitter-go
+tree-sitter-java
+tree-sitter-javascript
+tree-sitter-php
+tree-sitter-python
+tree-sitter-ruby
+tree-sitter-rust
+tree-sitter-swift
+tree-sitter-typescript
+
+# Utilities and DevOps
 coloredlogs
+pathlib
+pytest
+setuptools

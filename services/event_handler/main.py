@@ -1,141 +1,116 @@
+"""
+Event Handler: The core logic for routing incoming Git webhook events.
+Determines the event source, validates its integrity/applicability,
+and hands off to the appropriate Dispatcher.
+"""
+
+import logging
+import yaml
+from typing import Dict, Any, Tuple, Optional
+
+from config import Config
+from banners import BANNERS
 from packages.dto.repo_config import RepoConfig
 from packages.git_clients.factory import get_git_client, get_repo_id
 from packages.git_clients.token_manager import set_git_client_token
 from packages.enums import GitClientEnum, GitEventTypeEnum
-
-from config import Config
-
-from packages.vector.vector_db import ingest_repository, check_repo_exists
-
 from services.agent_core.dispatcher import Dispatcher
 from services.db_helper.repository_service import get_repository_details, add_repository_details
-
-import logging
-import yaml
-
-from banners import BANNERS
 
 logger = logging.getLogger('DocuMind_Server')
 
 
-# we check the type of event we got
-# two types of events we listen -> push and tag
-# if its a push we check if its branch matches the monitoring branch by looking yml
-# if yes we update the db
-# if its a tag to PR we check if the tag matches the yml tag, also if the pr is raised to correct merge in monitoring branch or not
-
-# also this finds coming hook's provider
-
-# we might need to develop an extension for the authentication part
-
-# this triggers one of the dispatchers -> label dispatcher, new code in main dispatcher and possibly newly adding to a repo dispatcher
-
-# here once we read the configs from the yml we should transform that to an object to pass to downstream service
-
-# this is actually where we recieve message from pub/sub
-# there is a cloud functiion which listens the event and 
-# pushes to pub/sub which then do a push to our workflow
-
-# cloud function -> most important for the security reason, 
-# should check if the request is actually coming from github/gitlab
-# then the pub/sub is to safely handle the messages(we don't loose any hits)
-# and pass that to our server
-
-# for repo identification we use repo's id
-# we remove owner section from data sent
-
-# type of events - push, tag & baseline commit(ignoring this for now)
-
-
-def event_handler(event):
+def event_handler(event: Dict[str, Any]) -> Tuple[str, int]:
     """
-    Handles incoming events from Pub/Sub, determines the event source (GitHub/GitLab),
-    and routes the event to the appropriate workflow based on its type.
-
-    Supported Event Types:
-    - GitHub: 'push', 'pull_request'
-    - GitLab: 'Push Hook', 'Merge Request Hook'
-
+    Main entry point for processing Pub/Sub events routed from Git providers.
+    
     Args:
-        event (dict): The event payload received from Pub/Sub. It should include:
-            - 'event_source': The source of the event (e.g., GitHub, GitLab).
-            - 'event_type_header': The type of event (e.g., 'push', 'pull_request').
-
+        event: Dictionary containing source, type, and payload data.
+        
     Returns:
-        tuple: A response message and HTTP status code.
+        Tuple[str, int]: A status message and HTTP status code.
     """
     source = event.get('event_source')
     event_type = event.get('event_type_header')
-    logger.info(f"Received event from '{source}' of type '{event_type}'")
+
+    if not source or not event_type:
+        logger.warning("Abort: Missing 'event_source' or 'event_type_header'.")
+        return "Incomplete metadata", 200
+
     try:
-        if source is None or event_type is None:
-            logger.warning("Source or event_type missing in the event payload.")
-            return "Source or event_type missing", 200
-        
-        logger.info(f"Received event from {source} of type {event_type}")
-        logger.info(f"predefined sources: {GitClientEnum.GITHUB.value}, {GitClientEnum.GITLAB.value}")
-
+        # 1. Source Validation
         if source not in [GitClientEnum.GITHUB.value, GitClientEnum.GITLAB.value]:
-            logger.warning(f"Unknown event source: {source}")
-            return "Unknown event source", 200
+            return f"Unsupported provider: {source}", 200
         
-        git_client_instance = get_git_client(source)
+        # 2. Client Initialization
+        git_client = get_git_client(source)
         repo_id = get_repo_id(event, source)
+        repo_path = git_client.get_repo_path(event)
 
-        repo_path = git_client_instance.get_repo_path(event)
         if not repo_path:
-            logger.warning("Repository path not found in the event payload")
-            return "Repository path not found", 200
+            return "Reference repository path missing", 200
         
+        # 3. Security: Set Authentication Context
+        set_git_client_token(git_client=git_client, repo_id=repo_id)
+
+        # 4. Configuration Loading (documind.yml)
+        repo_config = _load_repository_config(git_client, repo_path, source)
+        if not repo_config:
+            return "Documind configuration not found/invalid", 200
+            
+        vector_repo_id = f"{repo_id}_{repo_config.get_monitoring_branch() or 'main'}"
+
+        # 5. Routing Logic
+        dispatcher = Dispatcher(git_client, repo_config)
         
-        set_git_client_token(git_client=git_client_instance, repo_id=repo_id)
-        print(f"repo path: {repo_path} having access_token: {git_client_instance.token}")
+        return _route_to_dispatcher(event, event_type, repo_id, source, git_client, dispatcher, vector_repo_id)
 
-        repo_config_data = git_client_instance.get_file_or_dir_content(repo_path, Config.DEFAULT_YML_PATH, Config.DEFAULT_YML_BRANCH)
-        repo_config_yml = yaml.safe_load(repo_config_data)
-        logger.info(repo_config_yml)
-
-        repo_config_instance = RepoConfig(repo_config_yml, source)
-        monitoring_branch = repo_config_instance.get_monitoring_branch()
-
-        vector_repo_id = f"{repo_id}_{monitoring_branch}"
-
-
-        dispatcher_instance = Dispatcher(git_client_instance, repo_config_instance)
-
-        if event_type == 'push' or event_type == 'Push Hook':
-            if git_client_instance.validate_event(GitEventTypeEnum.PUSH.value, repo_config_instance, event):
-                logger.info(BANNERS["PUSH"])
-                # check if the repo data exists in repo db, if not add the details in the repo db
-                if not get_repository_details(repo_id):
-                    provider = source
-                    repo_path = git_client_instance.get_repo_path(event)
-                    username = git_client_instance._parse_repo_path(repo_path)[0] # Assuming username is the first part of repo_path
-                    add_repository_details(repo_id, provider, repo_path, username)
-
-                logger.info(f"Valid push event from {source}, running workflow")
-                dispatcher_instance.push_dispatcher(event, vector_repo_id)
-            else:
-                logger.info(f"Invalid push event from {source}, skipping workflow")
-        elif event_type == 'pull_request' or event_type == 'Merge Request Hook':
-            if git_client_instance.validate_event(GitEventTypeEnum.PR_LABEL.value, repo_config_instance, event):
-                logger.info(BANNERS["PR_LABEL"])
-
-                # check if the repo data exists in repo db, if not add the details in the repo db
-                if not get_repository_details(repo_id):
-                    provider = source
-                    repo_path = git_client_instance.get_repo_path(event)
-                    username = git_client_instance._parse_repo_path(repo_path)[0] # Assuming username is the first part of repo_path
-                    add_repository_details(repo_id, provider, repo_path, username)
-
-                logger.info(f"Valid pull request label event from {source}, running workflow")
-                dispatcher_instance.label_dispatcher(event, repo_id, vector_repo_id)
-            else:
-                logger.info(f"Invalid pull request label event from {source}, skipping workflow")
-        else:
-            logger.warning(f"Received unhandled {source} event type: {event_type}")
-
-        return "Event processed successfully", 200
     except Exception as e:
-        logger.error(f"Error processing event: {e}", exc_info=True)
-        return f"Error processing event: {e}", 500
+        logger.error(f"Event handler critical failure: {e}", exc_info=True)
+        return "Internal server error during event routing", 500
+
+
+# --- Internal Routing and Persistence Helpers ---
+
+def _load_repository_config(client: Any, path: str, source: str) -> Optional[RepoConfig]:
+    """Attempts to fetch and parse the documind.yml config from the remote repository."""
+    try:
+        raw_yml = client.get_file_or_dir_content(path, Config.DEFAULT_YML_PATH, Config.DEFAULT_YML_BRANCH)
+        if not raw_yml:
+            return None
+        return RepoConfig(yaml.safe_load(raw_yml), source)
+    except Exception as e:
+        logger.error(f"Failed to load documind.yml for {path}: {e}")
+        return None
+
+
+def _route_to_dispatcher(event: Dict, e_type: str, r_id: int, source: str, client: Any, disp: Dispatcher, v_r_id: str) -> Tuple[str, int]:
+    """Directly dispatches to Push or Label logic based on event headers."""
+    
+    # Handle Push Events
+    if e_type in ['push', 'Push Hook']:
+        if client.validate_event(GitEventTypeEnum.PUSH.value, disp.repo_config, event):
+            logger.info(BANNERS["PUSH"])
+            _ensure_repo_registered(r_id, source, client, event)
+            disp.push_dispatcher(event, v_r_id)
+            return "Push event processed", 200
+
+    # Handle Pull Request Label Events
+    elif e_type in ['pull_request', 'Merge Request Hook']:
+        if client.validate_event(GitEventTypeEnum.PR_LABEL.value, disp.repo_config, event):
+            logger.info(BANNERS["PR_LABEL"])
+            _ensure_repo_registered(r_id, source, client, event)
+            disp.label_dispatcher(event, r_id, v_r_id)
+            return "Label event processed", 200
+
+    logger.debug(f"Event {e_type} filtered or unhandled.")
+    return "Event accepted but no action taken", 200
+
+
+def _ensure_repo_registered(repo_id: int, source: str, git_client: Any, event: Dict[str, Any]) -> None:
+    """Ensures repository metadata is preserved in our local database for cross-referencing."""
+    if not get_repository_details(repo_id):
+        repo_path = git_client.get_repo_path(event)
+        username = git_client._parse_repo_path(repo_path)[0] if repo_path else "unknown"
+        add_repository_details(repo_id, source, repo_path, username)
+        logger.info(f"Auto-registered repository ID {repo_id} ({repo_path})")

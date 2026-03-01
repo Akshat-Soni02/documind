@@ -20,7 +20,7 @@ class Config:
     BASE_DIR = os.getenv("BASE_DIR", "repos")
     
     # Weaviate configurations
-    WEAVIATE_URL = os.getenv("WEAVIATE_URL", "http://34.47.250.128:8080")
+    WEAVIATE_URL = os.getenv("WEAVIATE_URL", "http://localhost:8080")
 
     GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID")
     GCP_LOCATION = os.getenv("GCP_LOCATION", "asia-south1")
@@ -44,7 +44,7 @@ class Config:
     GITLAB_CLIENT_SECRET = os.getenv("GITLAB_CLIENT_SECRET", "xxx")
     HOST = os.getenv("HOST", '0.0.0.0')
     PORT = int(os.getenv("PORT", "8082"))
-    SQLALCHEMY_DATABASE_URI = os.getenv("DB_CONNECTION_URI", "postgresql://myuser:mypass@localhost:5432/documind_db")
+    SQLALCHEMY_DATABASE_URI = os.getenv("DB_CONNECTION_URI", "postgresql://user:pass@localhost:5432/documind_db")
     SQLALCHEMY_TRACK_MODIFICATIONS = os.getenv("SQLALCHEMY_TRACK_MODIFICATIONS", "False") == "True"
 
     ADK_URL = os.getenv("ADK_URL", "http://localhost:8000")

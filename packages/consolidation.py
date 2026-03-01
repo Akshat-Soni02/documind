@@ -41,7 +41,7 @@ def sanitize_diff(diff_text: str) -> str:
     logger.debug(f"Original diff for sanitization:\n{diff_text}")
     clean_lines = []
     for line in diff_text.splitlines():
-        if not line.startswith("\ No newline at end of file"):
+        if not line.startswith(r"\ No newline at end of file"):
             clean_lines.append(line)
     sanitized = "\n".join(clean_lines) + "\n"
     logger.debug(f"Sanitized diff:\n{sanitized}")

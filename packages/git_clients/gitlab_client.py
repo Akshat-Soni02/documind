@@ -1,177 +1,161 @@
+"""
+GitLab-specific implementation of the GitClient.
+Provides methods to interact with the GitLab v4 API and handle GitLab webhook payloads.
+"""
+
 import os
-import base64
 import requests
-from typing import List, Dict, Any, Optional
-from urllib.parse import quote
-from .git_client import GitClient
-from config import Config
-
-from packages.enums import GitEventTypeEnum
-
-import logging
+import base64
 import re
 import subprocess
+import logging
+from typing import List, Dict, Any, Optional, Tuple
+from urllib.parse import quote
+
+from config import Config
+from packages.enums import GitEventTypeEnum, CommitActionEnum
+from .git_client import GitClient
 
 logger = logging.getLogger('DocuMind_Server')
 
+
 class GitLabClientError(Exception):
-    """Custom exception for GitLab client errors."""
+    """Custom exception for errors specifically related to the GitLab client."""
     pass
 
 
 class GitLabClient(GitClient):
     """
-    GitLab-specific implementation of the GitClientInterface.
-    Handles all GitLab API interactions.
+    Handles all interactions with GitLab, including API calls and local cloning operations.
+    Supports both standard gitlab.com and self-hosted instances.
     """
 
     def __init__(self, token: Optional[str] = None, gitlab_url: Optional[str] = None):
         """
-        Initialize GitLab client.
-
-        Args:
-            token: GitLab personal access token (defaults to GITLAB_TOKEN env var)
-            gitlab_url: GitLab instance URL (defaults to gitlab.com or GITLAB_URL env var)
+        Initializes the GitLab client.
         """
-        self.token = token
-        self.gitlab_url = gitlab_url or Config.gitlab_url
-
-        # Remove trailing slash from URL
-        self.gitlab_url = self.gitlab_url.rstrip('/')
+        super().__init__(token)
+        self.gitlab_url = (gitlab_url or Config.gitlab_url).rstrip('/')
         self.api_base_url = f"{self.gitlab_url}/api/v4"
+        self._update_headers()
 
+    def set_token(self, token: Optional[str]) -> None:
+        """Updates the GitLab private token and refreshes request headers."""
+        self.token = token
+        self._update_headers()
+
+    def _update_headers(self) -> None:
+        """Helper to maintain consistent GitLab API headers."""
         self.headers = {
-            "PRIVATE-TOKEN": self.token,
+            "PRIVATE-TOKEN": self.token if self.token else "",
             "Content-Type": "application/json"
         }
 
-    def set_token(self, token: Optional[str]) -> None:
-        """Set GitLab token."""
-        self.token = token
-        self.headers["PRIVATE-TOKEN"] = self.token
-
-
     def _make_request(self, method: str, url: str, **kwargs) -> requests.Response:
-        """Make HTTP request with consistent error handling."""
+        """Internal helper for HTTP requests with logging and error mapping."""
         try:
             response = requests.request(method, url, headers=self.headers, **kwargs)
             return response
         except requests.exceptions.RequestException as e:
-            raise GitLabClientError(f"Request failed: {e}")
+            logger.error(f"GitLab request failed: {e}")
+            raise GitLabClientError(f"HTTP Request failed: {e}")
 
     def _get_project_id(self, repo_path: str) -> str:
-        """
-        Get GitLab project ID from repo path.
-        In GitLab, we can use URL-encoded path as project ID.
-        """
+        """Encodes the repository path for use as a GitLab project ID."""
         return quote(repo_path, safe='')
-    
-    def _parse_repo_path(self, repo_path: str) -> tuple:
-        """Parse repo_path into owner and repo name."""
-        parts = repo_path.split('/')
-        if len(parts) != 2:
-            raise GitLabClient(
-                f"Invalid repo_path format: '{repo_path}'. Expected 'owner/repo'"
-            )
-        return parts[0], parts[1]
-    
-    def get_git_url(self, payload):
-        """Get git url from payload"""
-        return payload.get("project", {}).get("git_http_url")
-    
-    def get_repo_path(self, payload):
-        """Get repo path from payload"""
-        return payload.get("project", {}).get("path_with_namespace")
-    
-    def get_pr_branch(self, payload):
-        """Get pull request branch"""
-        return payload.get("object_attributes", {}).get("source_branch")
-    
-    def clone_repo(self, git_url: str, vector_repo_id: str):
-        """Clone repository and return repo_id and whether it was already cloned."""
 
+    def _parse_repo_path(self, repo_path: str) -> Tuple[str, str]:
+        """Splits a GitLab path with namespace into namespace and project parts."""
+        parts = repo_path.split('/')
+        if len(parts) < 2:
+            raise GitLabClientError(f"Invalid repo_path format: '{repo_path}'")
+        return "/".join(parts[:-1]), parts[-1]
+
+    # --- Payload Extraction Methods ---
+
+    def get_git_url(self, payload: Dict[str, Any]) -> Optional[str]:
+        return payload.get("project", {}).get("git_http_url")
+
+    def get_repo_path(self, payload: Dict[str, Any]) -> Optional[str]:
+        return payload.get("project", {}).get("path_with_namespace")
+
+    def get_pr_branch(self, payload: Dict[str, Any]) -> Optional[str]:
+        return payload.get("object_attributes", {}).get("source_branch")
+
+    def get_pr_base_sha(self, payload: Dict[str, Any]) -> Optional[str]:
+        # GitLab compare API helps find the base SHA between source and target
+        source = self.get_pr_branch(payload)
+        target = payload.get('object_attributes', {}).get('target_branch')
+        project_id = payload.get('project', {}).get('id')
+        
+        if not all([source, target, project_id]):
+            return None
+
+        url = f"{self.api_base_url}/projects/{project_id}/repository/compare"
+        res = self._make_request("GET", url, params={'from': target, 'to': source})
+        if res.status_code == 200:
+            return res.json().get('diff_refs', {}).get('base_sha')
+        return None
+
+    def get_pr_head_sha(self, payload: Dict[str, Any]) -> Optional[str]:
+        return payload.get('object_attributes', {}).get('last_commit', {}).get('id')
+
+    # --- Core Git Operations ---
+
+    def clone_repo(self, git_url: str, vector_repo_id: str) -> Tuple[str, bool]:
+        """
+        Clones a repository into a local directory for vector indexing.
+        """
         repo_clone_path = os.path.join(Config.BASE_DIR, vector_repo_id)
 
-        if not os.path.exists(repo_clone_path):
-            os.makedirs(repo_clone_path, exist_ok=True)
-            logger.info(f"Cloning fresh repo into {repo_clone_path}...")
+        if os.path.exists(repo_clone_path):
+            return vector_repo_id, True
 
-            # Validate GitLab URL format
-            pattern = r"^https://gitlab\.com/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+(?:\.git)?/?$"
-            if not re.match(pattern, git_url):
-                raise ValueError(f"Invalid GitLab URL format: {git_url}")
+        os.makedirs(repo_clone_path, exist_ok=True)
+        
+        # Security validation for URL
+        if not re.match(r"^https://[a-zA-Z0-9.-]+/.*\.git/?$", git_url):
+            raise GitLabClientError(f"Invalid GitLab URL format: {git_url}")
 
-            clone_url = git_url
-            if self.token:
-                clone_url = git_url.replace("https://", f"https://oauth2:{self.token}@")
+        clone_url = git_url
+        if self.token:
+            clone_url = git_url.replace("https://", f"https://oauth2:{self.token}@")
 
-            subprocess.run(["git", "clone", clone_url, repo_clone_path], check=True)
-            logger.info("Repository cloned successfully.")
-            return vector_repo_id, False  # False = not already cloned
-        else:
-            logger.info(f"Repo already cloned at {repo_clone_path}")
-            return vector_repo_id, True   # True = already cloned
-    
-    def get_file_or_dir_content(self, repo_path: str, path: str, ref: str) -> str | list:
-        """Fetch file or directory content from GitLab."""
-        try:
-            project_id = self._get_project_id(repo_path)
+        logger.info(f"Cloning GitLab repository: {git_url}")
+        subprocess.run(["git", "clone", clone_url, repo_clone_path], check=True)
+        
+        return vector_repo_id, False
+
+    def get_file_or_dir_content(self, repo_path: str, path: str, ref: str) -> Any:
+        """
+        Attempts to fetch content as a directory listing first, then as a file.
+        """
+        project_id = self._get_project_id(repo_path)
+        
+        # 1. Try Tree (Directory) API
+        tree_url = f"{self.api_base_url}/projects/{project_id}/repository/tree"
+        res = self._make_request("GET", tree_url, params={'path': path, 'ref': ref})
+        if res.status_code == 200 and res.json():
+            return [{
+                'name': item['name'],
+                'type': 'dir' if item['type'] == 'tree' else 'file',
+                'path': item['path']
+            } for item in res.json()]
+
+        # 2. Try Files API
+        encoded_path = quote(path, safe='')
+        file_url = f"{self.api_base_url}/projects/{project_id}/repository/files/{encoded_path}"
+        file_res = self._make_request("GET", file_url, params={'ref': ref})
+        
+        if file_res.status_code == 200:
+            data = file_res.json()
+            return base64.b64decode(data['content']).decode('utf-8')
             
-            # First, try to get content as a directory using the 'tree' endpoint.
-            tree_url = f"{self.api_base_url}/projects/{project_id}/repository/tree"
-            tree_params = {'path': path, 'ref': ref}
-            
-            tree_response = self._make_request("GET", tree_url, params=tree_params)
-
-            if tree_response.status_code == 200 and tree_response.json():
-                # It's a directory with content
-                dir_content = []
-                for item in tree_response.json():
-                    item['type'] = 'dir' if item['type'] == 'tree' else 'file'
-                    dir_content.append({
-                        'name': item['name'],
-                        'type': item['type'],
-                        'path': item['path']
-                    })
-                return dir_content
-
-            # If the tree endpoint fails or returns an empty list, it might be a file.
-            # Now, try the 'files' endpoint.
-            file_path_encoded = quote(path, safe='')
-            file_url = f"{self.api_base_url}/projects/{project_id}/repository/files/{file_path_encoded}"
-            file_params = {'ref': ref}
-
-            file_response = self._make_request("GET", file_url, params=file_params)
-
-            if file_response.status_code == 404:
-                # If both endpoints fail, the path is not found.
-                raise GitLabClientError(
-                    f"Path '{path}' not found in '{repo_path}' at ref '{ref}'"
-                )
-
-            file_response.raise_for_status()
-            data = file_response.json()
-            content = base64.b64decode(data['content']).decode('utf-8')
-            return content
-        except GitLabClientError:
-            logger.error(f"failed to fetch file/dir content for path '{path}' in repo '{repo_path}' at ref '{ref}'")
-            return ""
-        except Exception as e:
-            logger.error(f"An unexpected error occurred while fetching file/dir content for path '{path}': {e}")
-            return ""
+        return None
 
     def get_tree(self, repo_path: str, ref: str) -> List[str]:
         """
-        Fetch the complete repository file structure from GitLab, handling pagination.
-
-        This function recursively fetches the tree to build a complete list of file paths.
-
-        Args:
-            repo_path: The full path to the repository (e.g., 'group/project').
-            ref: The branch, tag, or commit SHA to get the tree for.
-
-        Returns:
-            A list of all file and directory paths in the repository.
+        Fetches the complete recursive file tree from GitLab with pagination support.
         """
         project_id = self._get_project_id(repo_path)
         url = f"{self.api_base_url}/projects/{project_id}/repository/tree"
@@ -180,470 +164,136 @@ class GitLabClient(GitClient):
         page = 1
         
         while True:
-            params = {
-                'ref': ref,
-                'recursive': True,
-                'per_page': 100,  # Max items per page
-                'page': page
-            }
+            params = {'ref': ref, 'recursive': True, 'per_page': 100, 'page': page}
+            res = self._make_request("GET", url, params=params)
+            res.raise_for_status()
             
-            response = self._make_request("GET", url, params=params)
-            response.raise_for_status()
-            
-            items = response.json()
+            items = res.json()
             if not items:
                 break
                 
             all_paths.extend([item['path'] for item in items])
-                
-            next_page_header = response.headers.get('X-Next-Page')
-            if next_page_header:
-                page = int(next_page_header)
-            else:
+            
+            next_page = res.headers.get('X-Next-Page')
+            if not next_page:
                 break
+            page = int(next_page)
 
         return all_paths
 
     def get_file_diff(self, repo_path: str, base_ref: str, head_ref: str) -> Dict[str, Any]:
-        """Get diff between two refs."""
+        """
+        Compares two refs using GitLab's compare API and calculates addition/deletion counts.
+        """
         project_id = self._get_project_id(repo_path)
         url = f"{self.api_base_url}/projects/{project_id}/repository/compare"
+        params = {'from': base_ref, 'to': head_ref, 'straight': 'true'}
 
-        params = {
-            'from': base_ref,
-            'to': head_ref,
-            'straight': 'true'
-        }
-
-        response = self._make_request("GET", url, params=params)
-        response.raise_for_status()
-        data = response.json()
+        res = self._make_request("GET", url, params=params)
+        res.raise_for_status()
+        data = res.json()
 
         files = []
-        total_additions = 0
-        total_deletions = 0
+        total_add = 0
+        total_del = 0
 
         for diff in data.get('diffs', []):
             patch = diff.get('diff', '')
-            additions = patch.count('\n+') - patch.count('\n+++')
-            deletions = patch.count('\n-') - patch.count('\n---')
+            # Heuristic calculation for GitLab's summarized diff
+            add = patch.count('\n+') - patch.count('\n+++')
+            del_ = patch.count('\n-') - patch.count('\n---')
 
             status = 'modified'
-            if diff.get('new_file'):
-                status = 'added'
-            elif diff.get('deleted_file'):
-                status = 'removed'
-            elif diff.get('renamed_file'):
-                status = 'renamed'
+            if diff.get('new_file'): status = 'added'
+            elif diff.get('deleted_file'): status = 'removed'
+            elif diff.get('renamed_file'): status = 'renamed'
 
             files.append({
                 'filename': diff['new_path'],
                 'status': status,
-                'additions': additions,
-                'deletions': deletions,
+                'additions': add,
+                'deletions': del_,
                 'patch': patch,
                 'previous_filename': diff.get('old_path')
             })
-
-            total_additions += additions
-            total_deletions += deletions
+            total_add += add
+            total_del += del_
 
         return {
             'files': files,
-            'total_additions': total_additions,
-            'total_deletions': total_deletions,
+            'total_additions': total_add,
+            'total_deletions': total_del,
             'commits': len(data.get('commits', []))
         }
 
-    # def get_repository_tree(self, repo_path: str, ref: str, recursive: bool = False) -> List[Dict]:
-    #     """Get repository file tree."""
-    #     project_id = self._get_project_id(repo_path)
-    #     url = f"{self.api_base_url}/projects/{project_id}/repository/tree"
-
-    #     params = {
-    #         'ref': ref,
-    #         'recursive': str(recursive).lower(),
-    #         'per_page': 100
-    #     }
-
-    #     all_items = []
-    #     page = 1
-
-    #     while True:
-    #         params['page'] = page
-    #         response = self._make_request("GET", url, params=params)
-    #         response.raise_for_status()
-
-    #         items = response.json()
-    #         if not items:
-    #             break
-
-    #         for item in items:
-    #             all_items.append({
-    #                 'path': item['path'],
-    #                 'type': item['type'],
-    #                 'size': 0,
-    #                 'sha': item['id'],
-    #                 'mode': item['mode']
-    #             })
-
-    #         if 'x-next-page' not in response.headers or not response.headers['x-next-page']:
-    #             break
-
-    #         page += 1
-
-    #     return all_items
-
-    def push_commit(self, repo_path: str, branch: str, commit_message: str,
-                    changes: List[Dict]) -> str:
+    def push_commit(self, repo_path: str, branch: str, commit_message: str, changes: List[Dict[str, Any]]) -> str:
         """
-        Push multiple file changes as a single commit using GitLab's commit API.
+        Uses GitLab's Commits API to push multiple atomic changes in one call.
         """
         project_id = self._get_project_id(repo_path)
         url = f"{self.api_base_url}/projects/{project_id}/repository/commits"
 
         actions = []
-        for change in changes:
-            action_type = change.get('action', 'create')
-            file_path = change['file_path']
+        for c in changes:
+            action_type = c.get('action', CommitActionEnum.CREATE.value)
+            file_path = c['file_path']
 
-            if action_type == 'delete':
+            if action_type == CommitActionEnum.DELETE.value:
                 actions.append({
-                    'action': 'delete',
+                    'action': CommitActionEnum.DELETE.value,
                     'file_path': file_path
                 })
-            elif action_type == 'update':
+            elif action_type == CommitActionEnum.UPDATE.value:
                 actions.append({
-                    'action': 'update',
+                    'action': CommitActionEnum.UPDATE.value,
                     'file_path': file_path,
-                    'content': change['content']
+                    'content': c['content']
                 })
             else:
                 actions.append({
-                    'action': 'create',
+                    'action': CommitActionEnum.CREATE.value,
                     'file_path': file_path,
-                    'content': change['content']
+                    'content': c['content']
                 })
 
-        payload = {
-            'branch': branch,
-            'commit_message': commit_message,
-            'actions': actions
-        }
+        payload = {'branch': branch, 'commit_message': commit_message, 'actions': actions}
+        res = self._make_request("POST", url, json=payload)
+        
+        if res.status_code == 400:
+            raise GitLabClientError(f"Commit failed: {res.json().get('message')}")
+        
+        res.raise_for_status()
+        return res.json()['id']
 
-        response = self._make_request("POST", url, json=payload)
-
-        if response.status_code == 400:
-            error_msg = response.json().get('message', 'Unknown error')
-            raise GitLabClientError(f"Failed to create commit: {error_msg}")
-
-        response.raise_for_status()
-        commit_data = response.json()
-        return commit_data['id']
-
-    # def create_branch(self, repo_path: str, branch_name: str, from_ref: str) -> str:
-    #     """Create a new branch."""
-    #     project_id = self._get_project_id(repo_path)
-    #     url = f"{self.api_base_url}/projects/{project_id}/repository/branches"
-
-    #     params = {
-    #         'branch': branch_name,
-    #         'ref': from_ref
-    #     }
-
-    #     response = self._make_request("POST", url, params=params)
-
-    #     if response.status_code == 400:
-    #         raise GitLabClientError(f"Branch '{branch_name}' already exists or invalid ref")
-
-    #     response.raise_for_status()
-    #     return f"Successfully created branch '{branch_name}' from '{from_ref}'"
-
-    # def list_branches(self, repo_path: str) -> List[str]:
-    #     """List all branches."""
-    #     project_id = self._get_project_id(repo_path)
-    #     url = f"{self.api_base_url}/projects/{project_id}/repository/branches"
-
-    #     all_branches = []
-    #     page = 1
-
-    #     while True:
-    #         params = {'page': page, 'per_page': 100}
-    #         response = self._make_request("GET", url, params=params)
-    #         response.raise_for_status()
-
-    #         branches = response.json()
-    #         if not branches:
-    #             break
-
-    #         all_branches.extend([branch['name'] for branch in branches])
-
-    #         if 'x-next-page' not in response.headers or not response.headers['x-next-page']:
-    #             break
-
-    #         page += 1
-
-    #     return all_branches
-
-    # def get_commit_history(self, repo_path: str, ref: str, limit: int = 10) -> List[Dict]:
-    #     """Get commit history."""
-    #     project_id = self._get_project_id(repo_path)
-    #     url = f"{self.api_base_url}/projects/{project_id}/repository/commits"
-
-    #     params = {
-    #         'ref_name': ref,
-    #         'per_page': min(limit, 100)
-    #     }
-
-    #     response = self._make_request("GET", url, params=params)
-    #     response.raise_for_status()
-
-    #     commits = response.json()
-    #     result = []
-
-    #     for commit in commits:
-    #         result.append({
-    #             'sha': commit['id'],
-    #             'short_sha': commit['short_id'],
-    #             'message': commit['message'],
-    #             'author': commit['author_name'],
-    #             'date': commit['created_at'],
-    #             'url': commit['web_url']
-    #         })
-
-    #     return result
-
-    # def create_pull_request(self, repo_path: str, title: str, body: str,
-    #                        head_branch: str, base_branch: str) -> Dict[str, Any]:
-    #     """
-    #     Create a merge request (GitLab's equivalent of pull request).
-    #     """
-    #     project_id = self._get_project_id(repo_path)
-    #     url = f"{self.api_base_url}/projects/{project_id}/merge_requests"
-
-    #     payload = {
-    #         "source_branch": head_branch,
-    #         "target_branch": base_branch,
-    #         "title": title,
-    #         "description": body,
-    #         "remove_source_branch": False
-    #     }
-
-    #     response = self._make_request("POST", url, json=payload)
-
-    #     if response.status_code == 409:
-    #         raise GitLabClientError(
-    #             f"Could not create MR. A merge request from '{head_branch}' to '{base_branch}' "
-    #             "may already exist"
-    #         )
-
-    #     if response.status_code == 400:
-    #         error_msg = response.json().get('message', 'Unknown validation error')
-    #         raise GitLabClientError(f"Could not create MR: {error_msg}")
-
-    #     response.raise_for_status()
-    #     mr_data = response.json()
-
-    #     return {
-    #         'number': mr_data['iid'],
-    #         'url': mr_data['web_url'],
-    #         'state': mr_data['state'],
-    #         'title': mr_data['title']
-    #     }
-
-    # def get_repository_info(self, repo_path: str) -> Dict[str, Any]:
-    #     """Get repository information."""
-    #     project_id = self._get_project_id(repo_path)
-    #     url = f"{self.api_base_url}/projects/{project_id}"
-
-    #     response = self._make_request("GET", url)
-    #     response.raise_for_status()
-    #     data = response.json()
-
-    #     return {
-    #         'name': data['name'],
-    #         'full_name': data['path_with_namespace'],
-    #         'description': data.get('description'),
-    #         'language': None,
-    #         'stars': data['star_count'],
-    #         'forks': data['forks_count'],
-    #         'open_issues': data.get('open_issues_count', 0),
-    #         'default_branch': data['default_branch'],
-    #         'created_at': data['created_at'],
-    #         'updated_at': data['last_activity_at'],
-    #         'url': data['web_url'],
-    #         'private': data['visibility'] == 'private'
-    #     }
-
-    # def get_merge_requests(self, repo_path: str, state: str = 'opened',
-    #                       limit: int = 20) -> List[Dict]:
-    #     """
-    #     Get merge requests for the repository.
-
-    #     Args:
-    #         repo_path: Repository identifier
-    #         state: 'opened', 'closed', 'merged', or 'all'
-    #         limit: Maximum number of MRs to retrieve
-
-    #     Returns:
-    #         List of merge request dictionaries
-    #     """
-    #     project_id = self._get_project_id(repo_path)
-    #     url = f"{self.api_base_url}/projects/{project_id}/merge_requests"
-
-    #     params = {
-    #         'state': state,
-    #         'per_page': min(limit, 100)
-    #     }
-
-    #     response = self._make_request("GET", url, params=params)
-    #     response.raise_for_status()
-
-    #     mrs = response.json()
-    #     result = []
-
-    #     for mr in mrs:
-    #         result.append({
-    #             'id': mr['iid'],
-    #             'title': mr['title'],
-    #             'state': mr['state'],
-    #             'author': mr['author']['name'],
-    #             'source_branch': mr['source_branch'],
-    #             'target_branch': mr['target_branch'],
-    #             'url': mr['web_url'],
-    #             'created_at': mr['created_at'],
-    #             'updated_at': mr['updated_at']
-    #         })
-
-    #     return result
-
-    # def get_pipelines(self, repo_path: str, ref: Optional[str] = None,
-    #                  limit: int = 10) -> List[Dict]:
-    #     """
-    #     Get CI/CD pipelines for the repository.
-
-    #     Args:
-    #         repo_path: Repository identifier
-    #         ref: Branch/tag name to filter by (optional)
-    #         limit: Maximum number of pipelines to retrieve
-
-    #     Returns:
-    #         List of pipeline dictionaries
-    #     """
-    #     project_id = self._get_project_id(repo_path)
-    #     url = f"{self.api_base_url}/projects/{project_id}/pipelines"
-
-    #     params = {'per_page': min(limit, 100)}
-    #     if ref:
-    #         params['ref'] = ref
-
-    #     response = self._make_request("GET", url, params=params)
-    #     response.raise_for_status()
-
-    #     pipelines = response.json()
-    #     result = []
-
-    #     for pipeline in pipelines:
-    #         result.append({
-    #             'id': pipeline['id'],
-    #             'status': pipeline['status'],
-    #             'ref': pipeline['ref'],
-    #             'sha': pipeline['sha'],
-    #             'url': pipeline['web_url'],
-    #             'created_at': pipeline['created_at'],
-    #             'updated_at': pipeline['updated_at']
-    #         })
-
-    #     return result
-
-    def get_pr_base_sha(self, payload):
-        source_branch = payload.get('object_attributes', {}).get('source_branch')
-        target_branch = payload.get('object_attributes', {}).get('target_branch')
-        project_id = payload.get('project', {}).get('id')
-
-        url = f"{self.api_base_url}/projects/{project_id}/repository/compare"
-
-        params = {
-            'from': target_branch,
-            'to': source_branch
-        }
-
-        response = self._make_request("GET", url, params=params)
-        response.raise_for_status()
-        data = response.json()
-
-        base_sha = data.get('diff_refs', {}).get('base_sha')
-        return base_sha
-
-    def get_pr_head_sha(self, payload):
-        head_sha = payload.get('object_attributes', {}).get('last_commit', {}).get('id')
-        return head_sha
-
-    def get_repo_path(self,payload):
-        repo_path = payload.get('project', {}).get('path_with_namespace')
-        return repo_path
-
-    def validate_event(self, event_type: str, repo_config: dict, payload: dict) -> bool:
+    def validate_event(self, event_type: str, repo_config: Any, payload: Dict[str, Any]) -> bool:
+        """
+        Validates GitLab events, checking branch monitoring and label additions for Merge Requests.
+        """
         if event_type == GitEventTypeEnum.PUSH.value:
-            ref = payload.get('ref', 'N/A')
-            if repo_config.monitor_branch == ref.split('/')[-1]:
-                return True
-            else:
+            ref = payload.get('ref', '')
+            return repo_config.monitor_branch == ref.split('/')[-1]
+
+        if event_type == GitEventTypeEnum.PR_LABEL.value:
+            if payload.get("object_kind") != "merge_request" or "changes" not in payload:
                 return False
-        elif event_type == GitEventTypeEnum.PR_LABEL.value:
-            if payload.get("object_kind") == "merge_request" and "changes" in payload:
-                label_changes = payload["changes"].get("labels")
-                if label_changes:
-                    previous = {lbl["title"] for lbl in label_changes.get("previous", [])}
-                    current = {lbl["title"] for lbl in label_changes.get("current", [])}
-
-                    # Find newly added labels
-                    added = current - previous
-                    if added:
-                        for label in added:
-                            if label == repo_config.triggers.pr_label:
-                                return True
-            else:
+            
+            label_changes = payload["changes"].get("labels")
+            if not label_changes:
                 return False
-        elif event_type == GitEventTypeEnum.BASELINE_COMMIT.value:
-            # todo: incomplete logic
-            return True
-        else:
-            return False
-        
-    def get_pr_changed_files(self):
-        # todo: incomplete logic
-        return
-    
-    def get_push_changed_files(self, payload):
-        get_pr_changed_files()
-        
-        # divide into added, removed and modified lists and return them
-        return
-    
-    
-    def download_file(self, repo_path: str, file_path: str, ref: str, local_dir: str = ".") -> str:
-        """
-        Download a file from GitLab and save it to the local directory.
+            
+            current_labels = {lbl["title"] for lbl in label_changes.get("current", [])}
+            previous_labels = {lbl["title"] for lbl in label_changes.get("previous", [])}
+            
+            newly_added = current_labels - previous_labels
+            return repo_config.triggers.get('pr_label') in newly_added
 
-        Args:
-            repo_path: GitLab repo path (namespace/project)
-            file_path: Path of the file in the repo
-            ref: Branch, tag, or commit SHA
-            local_dir: Directory to save the file (default: current directory)
+        return False
 
-        Returns:
-            The local file path where content is saved
-        """
-        content = self.get_file_content(repo_path, file_path, ref)
-
-        # Ensure directory exists
-        os.makedirs(local_dir, exist_ok=True)
-
-        # Extract just the filename, not the full repo path
-        local_file_path = os.path.join(local_dir, os.path.basename(file_path))
-
-        with open(local_file_path, "w", encoding="utf-8") as f:
-            f.write(content)
-
-        return local_file_path
+    def get_push_changed_files(self, payload: Dict[str, Any]) -> Tuple[List[str], List[str], List[str]]:
+        """Extracts modified files from GitLab push events."""
+        added, removed, modified = set(), set(), set()
+        for commit in payload.get("commits", []):
+            added.update(commit.get("added", []))
+            removed.update(commit.get("removed", []))
+            modified.update(commit.get("modified", []))
+        return list(added), list(removed), list(modified)
